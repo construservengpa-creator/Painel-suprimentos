@@ -8348,7 +8348,7 @@ function setAllGroups(tbodyId, collapsed){
     const arrow = gr.querySelector('.group-toggle');
     if(arrow) arrow.textContent = collapsed ? '▸' : '▾';
     let sib = gr.nextElementSibling;
-    while(sib && !sib.classList.contains('group-row')){
+    while(sib && !sib.classList.contains('group-row') && !sib.classList.contains('ped-mais')){
       sib.style.display = collapsed ? 'none' : '';
       sib = sib.nextElementSibling;
     }
@@ -8736,8 +8736,60 @@ function renderCentros(){
   updateSortHeaders('tablePed', pedSort);
   updateColFilterIcons('tablePed', colFiltros.ped);
 
+  // Desenha só os primeiros pedidos e o resto sob demanda ("Mostrar mais"):
+  // com "Somente entregues"/"Todos" a lista tem milhares de pedidos e montar
+  // todas as linhas de uma vez travava a tela a cada filtro. Exportar CSV e o
+  // resumo p/ WhatsApp continuam usando a lista completa (lastPedRows).
+  pedGruposAtuais = groupArr;
+  pedGruposExibidos = 0;
+  tbody.innerHTML = '';
+  pedMostrarMais();
+}
+const PED_LOTE_GRUPOS = 100;
+let pedGruposAtuais = [];
+let pedGruposExibidos = 0;
+function pedMostrarMais(){
+  const tbody = document.getElementById('tbodyPed');
+  const antigo = tbody.querySelector('tr.ped-mais');
+  if(antigo) antigo.remove();
+  const fatia = pedGruposAtuais.slice(pedGruposExibidos, pedGruposExibidos + PED_LOTE_GRUPOS);
+  pedGruposExibidos += fatia.length;
+  let html = fatia.map(pedGrupoHtml).join('');
+  const restantes = pedGruposAtuais.length - pedGruposExibidos;
+  if(restantes > 0){
+    html += `<tr class="ped-mais"><td colspan="14" style="text-align:center;padding:12px">
+      <span class="muted">Mostrando ${pedGruposExibidos.toLocaleString('pt-BR')} de ${pedGruposAtuais.length.toLocaleString('pt-BR')} pedidos</span>
+      <button type="button" class="btn small" data-ped-mais="lote" style="margin-left:10px">Mostrar mais ${Math.min(PED_LOTE_GRUPOS, restantes).toLocaleString('pt-BR')}</button>
+      <button type="button" class="btn small" data-ped-mais="todos" style="margin-left:6px" title="Pode demorar com muitos pedidos">Mostrar todos</button>
+    </td></tr>`;
+  }
+  tbody.insertAdjacentHTML('beforeend', html);
+}
+// Um único ouvinte no tbody (em vez de um por pedido): recolher/expandir o
+// grupo e os botões "Mostrar mais/todos".
+document.getElementById('tbodyPed').addEventListener('click', e=>{
+  const btn = e.target.closest('[data-ped-mais]');
+  if(btn){
+    if(btn.dataset.pedMais === 'todos'){
+      btn.disabled = true; btn.textContent = 'Carregando…';
+      setTimeout(()=>{ while(pedGruposExibidos < pedGruposAtuais.length) pedMostrarMais(); }, 0);
+    } else pedMostrarMais();
+    return;
+  }
+  const gr = e.target.closest('tr.group-row');
+  if(!gr) return;
+  const collapsed = gr.classList.toggle('collapsed');
+  let sib = gr.nextElementSibling;
+  while(sib && !sib.classList.contains('group-row') && !sib.classList.contains('ped-mais')){
+    sib.style.display = collapsed ? 'none' : '';
+    sib = sib.nextElementSibling;
+  }
+  const arrow = gr.querySelector('.group-toggle');
+  if(arrow) arrow.textContent = collapsed ? '▸' : '▾';
+});
+function pedGrupoHtml(g){
   let html = '';
-  groupArr.forEach(g=>{
+  {
     const first = g.items[0];
     const qtdPendentes = g.items.filter(it=>it.statusEntregaPed==='pendente').length;
     const qtdEntregues = g.items.length - qtdPendentes;
@@ -8771,9 +8823,8 @@ function renderCentros(){
         <td>${r.pedidoParcial ? '<span class="badge parcial">Atendimento parcial</span>' : '—'}</td>
       </tr>`;
     });
-  });
-  tbody.innerHTML = html;
-  attachGroupToggle('tbodyPed');
+  }
+  return html;
 }
 
 /* ============================================================
@@ -10162,8 +10213,14 @@ document.addEventListener('click', function(e){
 ['fPedCentro','fPedComprador','fPedMaterial','fPedPrazo','fPedStatusEntrega','fPedDataTipo','fPedDataDe','fPedDataAte'].forEach(id=>{
   document.getElementById(id).addEventListener('change', renderCentros);
 });
-document.getElementById('fPedSearch').addEventListener('input', renderCentros);
-document.getElementById('fPedSearch').addEventListener('change', renderCentros);
+// Busca: espera a pessoa parar de digitar (250 ms) antes de refazer a lista,
+// em vez de recalcular tudo a cada tecla.
+let pedBuscaTimer = null;
+document.getElementById('fPedSearch').addEventListener('input', ()=>{
+  clearTimeout(pedBuscaTimer);
+  pedBuscaTimer = setTimeout(renderCentros, 250);
+});
+document.getElementById('fPedSearch').addEventListener('change', ()=>{ clearTimeout(pedBuscaTimer); renderCentros(); });
 ['fNfDias','fNfObra','fNfFornecedor','fNfComprador'].forEach(id=>{
   document.getElementById(id).addEventListener('change', renderSemNF);
 });
