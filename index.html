@@ -10119,7 +10119,41 @@ document.getElementById('btnExportFluxo').addEventListener('click', ()=>{
   downloadCSV(`conformidade_fluxo_${fluxoView}.csv`, toCSV(cols.map(c=>c.label), rows));
 });
 
-function renderAll(){ renderOverview(); renderCompradores(); renderCentros(); renderSemNF(); renderFluxo(); renderPrazoInsumos(); if(typeof renderCreditos==='function') renderCreditos(); if(window.PXR) window.PXR.refresh(); if(window.CPA) window.CPA.refresh(); }
+// Telas que dependem do relatório do Sienge: a aba aberta é desenhada na
+// hora e as demais ficam pendentes — são desenhadas quando o navegador está
+// ocioso (uma por vez, para não travar a tela) ou, se antes disso, quando a
+// aba é aberta. Antes o renderAll desenhava todas juntas, inclusive as que
+// ninguém estava vendo, e a tela só respondia depois de todas.
+const RENDER_POR_ABA = { overview: renderOverview, compradores: renderCompradores, centros: renderCentros,
+  semnf: renderSemNF, fluxo: renderFluxo, prazoinsumos: renderPrazoInsumos };
+const abasPendentes = new Set();
+let abasPendentesAgendado = false;
+function abaAtivaId(){
+  const a = document.querySelector('section.tab-panel.active');
+  return a ? a.id.replace(/^tab-/, '') : '';
+}
+function renderAbaSePendente(aba){
+  if(!abasPendentes.has(aba)) return false;
+  abasPendentes.delete(aba);
+  RENDER_POR_ABA[aba]();
+  return true;
+}
+function agendarAbasPendentes(){
+  if(abasPendentesAgendado || !abasPendentes.size) return;
+  abasPendentesAgendado = true;
+  const proxima = ()=>{
+    abasPendentesAgendado = false;
+    const aba = abasPendentes.values().next().value;
+    if(aba){
+      try{ renderAbaSePendente(aba); }
+      catch(e){ console.error('Falha ao desenhar a aba ' + aba, e); }
+    }
+    agendarAbasPendentes();
+  };
+  if(window.requestIdleCallback) requestIdleCallback(proxima, { timeout: 1500 });
+  else setTimeout(proxima, 30);
+}
+function renderAll(){ Object.keys(RENDER_POR_ABA).forEach(a=>abasPendentes.add(a)); renderAbaSePendente(abaAtivaId()); agendarAbasPendentes(); if(typeof renderCreditos==='function') renderCreditos(); if(window.PXR) window.PXR.refresh(); if(window.CPA) window.CPA.refresh(); }
 
 /* ============================================================
    10. TABS + FILTER BINDINGS
@@ -10174,8 +10208,9 @@ document.querySelectorAll('.tab-btn').forEach(btn=>{
     btn.classList.add('active');
     var targetTab = btn.getAttribute('data-tab');
     document.getElementById('tab-'+targetTab).classList.add('active');
+    var desenhouAgora = typeof renderAbaSePendente === 'function' && renderAbaSePendente(targetTab);
     if(targetTab === 'creditos-dashboard' && typeof renderCreditosDashboard === 'function') renderCreditosDashboard();
-    if(targetTab === 'fluxo') renderFluxo();
+    if(targetTab === 'fluxo' && !desenhouAgora) renderFluxo();
     if(targetTab.indexOf('contratos-') === 0 && window.CTR) window.CTR.show(targetTab);
     if(targetTab === 'pxr' && window.PXR) window.PXR.show();
     if(targetTab === 'cpg' && window.PXR) window.PXR.showCpg();
