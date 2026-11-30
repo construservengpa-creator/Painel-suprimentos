@@ -60,12 +60,13 @@
     uf: UFS.map(function(u){ return [u, u]; })
   };
 
-  /* Campos. tipo: text | select | num | area | chk. obrig: entra no "ficha completa".
+  /* Campos. tipo: text | select | num | area | chk. obrig: exigido do fornecedor (link) e entra no "ficha completa".
+     obrigPainel: exigido do usuário ao salvar pelo painel.
      quando(f): só aparece (e só é exigido) quando a condição vale. */
   var SECOES = [
     { id: 'ident', titulo: '1. Identificação', campos: [
-      { k: 'nome', t: 'Razão social / nome completo', obrig: true, full: true, max: 200 },
-      { k: 'cnpj', t: 'CNPJ ou CPF', obrig: true, mask: 'doc', ph: '00.000.000/0000-00', botao: 'cnpj' },
+      { k: 'nome', t: 'Razão social / nome completo', obrig: true, obrigPainel: true, full: true, max: 200 },
+      { k: 'cnpj', t: 'CNPJ ou CPF', obrig: true, obrigPainel: true, mask: 'doc', ph: '00.000.000/0000-00', botao: 'cnpj' },
       { k: 'nome_fantasia', t: 'Nome fantasia', max: 200 },
       { k: 'inscricao_estadual', t: 'Inscrição estadual', ph: 'ou ISENTO', max: 30 },
       { k: 'inscricao_municipal', t: 'Inscrição municipal', max: 30 },
@@ -83,8 +84,8 @@
         dica: 'Identifica o município e a UF do IBS. Vem automático pelo CEP.' }
     ]},
     { id: 'contato', titulo: '3. Contatos', campos: [
-      { k: 'contato', t: 'Pessoa de contato', max: 120 },
-      { k: 'telefone', t: 'WhatsApp (com DDD)', obrig: true, mask: 'fone', ph: '(91) 99999-9999' },
+      { k: 'contato', t: 'Pessoa de contato', obrigPainel: true, max: 120 },
+      { k: 'telefone', t: 'WhatsApp (com DDD)', obrig: true, obrigPainel: true, mask: 'fone', ph: '(91) 99999-9999' },
       { k: 'email', t: 'E-mail comercial', max: 200 },
       { k: 'email_nfe', t: 'E-mail que envia o XML das notas', max: 200 },
       { k: 'contador_nome', t: 'Contador / escritório contábil', max: 120 },
@@ -196,6 +197,11 @@
     });
     return out;
   }
+  /* campos obrigatórios para o usuário do painel que estão vazios */
+  function faltasPainel(f){
+    return CAMPOS.filter(function(c){ var v = f[c.k]; return c.obrigPainel && (v == null || v === '' || v === false); })
+      .map(function(c){ return { k: c.k, t: c.t, msg: 'preencher' }; });
+  }
   /* avisos de coerência (não impedem o envio) */
   function avisos(f){
     var a = [], rf = f.regime_federal, ri = f.regime_ibs_cbs;
@@ -227,8 +233,8 @@
       return '<option value="' + h(o[0]) + '"' + (v === o[0] ? ' selected' : '') + '>' + h(o[1]) + '</option>';
     }).join('');
   }
-  function inputHtml(c, f, dis){
-    var v = valor(c, f), d = dis ? ' disabled' : '', obr = c.obrig ? ' <span class="ff-req">*</span>' : '';
+  function inputHtml(c, f, dis, painel){
+    var v = valor(c, f), d = dis ? ' disabled' : '', obr = (painel ? c.obrigPainel : c.obrig) ? ' <span class="ff-req">*</span>' : '';
     var ph = c.ph ? ' placeholder="' + h(c.ph) + '"' : '', mx = c.max ? ' maxlength="' + c.max + '"' : '';
     var dica = c.dica ? '<span class="ff-dica">' + h(c.dica) + '</span>' : '';
     var cls = 'ff-campo' + (c.full ? ' ff-full' : '') + (c.tipo === 'chk' ? ' ff-chk' : '');
@@ -244,13 +250,14 @@
     }
     return '<label class="' + cls + '" data-ffw="' + c.k + '"><span>' + h(c.t) + obr + '</span>' + corpo + dica + '</label>';
   }
-  /* opts.secoes: lista de ids a mostrar (padrão: todas); opts.disabled */
+  /* opts.secoes: lista de ids a mostrar (padrão: todas); opts.disabled;
+     opts.painel: marca com * só os campos obrigatórios para o usuário do painel */
   function formHtml(f, opts){
     f = f || {}; opts = opts || {};
     return SECOES.filter(function(s){ return !opts.secoes || opts.secoes.indexOf(s.id) >= 0; }).map(function(s){
       return '<fieldset class="ff-sec" data-ffs="' + s.id + '"><legend>' + h(s.titulo) + '</legend>' +
         (s.nota ? '<p class="ff-nota">' + h(s.nota) + '</p>' : '') +
-        '<div class="ff-grid">' + s.campos.map(function(c){ return inputHtml(c, f, opts.disabled); }).join('') + '</div>' +
+        '<div class="ff-grid">' + s.campos.map(function(c){ return inputHtml(c, f, opts.disabled, opts.painel); }).join('') + '</div>' +
         (s.id === 'trib' ? '<div class="ff-avisos" data-ff-avisos></div>' : '') + '</fieldset>';
     }).join('') + '<div class="ff-status" data-ff-status></div>';
   }
@@ -401,7 +408,7 @@
 
   window.FICHA_FORN = {
     SECOES: SECOES, CAMPOS: CAMPOS, OP: OP, rotulo: rotulo,
-    formHtml: formHtml, ligar: ligar, ler: ler, marcar: marcar,
+    formHtml: formHtml, faltasPainel: faltasPainel, ligar: ligar, ler: ler, marcar: marcar,
     problemas: problemas, avisos: avisos, status: status, regimeCotacao: regimeCotacao,
     imprimir: imprimir, impressaoHtml: impressaoHtml, instalarCss: instalarCss,
     fmtDoc: fmtDoc, fmtFone: fmtFone, normFone: normFone, docValido: docValido
