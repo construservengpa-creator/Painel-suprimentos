@@ -121,7 +121,7 @@
     const opav = !(admin||sup) && t('painel.cap');
     const op = !(admin||sup||opav) && t('painel.contratos');
     const papel = admin ? 'Administrador' : sup ? 'Supervisor' : opav ? 'Operador avançado' : op ? 'Operador' : 'Convidado';
-    return papel + ((admin || t('painel.jarvis')) ? ' + Jarvis' : '');
+    return papel + ((admin || t('painel.jarvis')) ? ' + Jarvis' : '') + (!admin && !sup && t('painel.creditos.consulta') ? ' + consulta de créditos' : '');
   }
   function papelNotas(perms){
     const role = perms.includes('notas.admin') ? 'admin' : perms.includes('notas.supervisor') ? 'supervisor' : 'operador';

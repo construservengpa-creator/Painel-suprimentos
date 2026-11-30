@@ -213,7 +213,7 @@ language plpgsql security definer set search_path = public as $$
 begin
   if p_app = 'suprimentos' then
     update public.perfis set is_admin = false, is_supervisor = false, is_operador = false, is_operador_avancado = false,
-      is_convidado = true, jarvis_liberado = false where id = p_conta;
+      is_convidado = true, jarvis_liberado = false, creditos_consulta = false where id = p_conta;
   elsif p_app = 'validador-email' then
     delete from public.validador_email_acesso where user_id = p_conta;
   elsif p_app = 'refeicoes' and to_regclass('medicoes.usuarios') is not null then
@@ -227,7 +227,7 @@ create or replace function private.acesso_sincronizar(p_usuario uuid, p_app text
 language plpgsql security definer set search_path = public as $$
 declare
   ua record; u record; ef jsonb; perms text[]; ok boolean;
-  v_admin boolean; v_sup boolean; v_opav boolean; v_op boolean; v_conv boolean; v_jarvis boolean;
+  v_admin boolean; v_sup boolean; v_opav boolean; v_op boolean; v_conv boolean; v_jarvis boolean; v_cred boolean;
   refs jsonb; d jsonb;
 begin
   if coalesce(current_setting('central.importando', true), '') = '1' then return 'importando'; end if;
@@ -247,11 +247,12 @@ begin
     v_op     := not (v_admin or v_sup or v_opav) and 'painel.contratos' = any(perms);
     v_conv   := not (v_admin or v_sup or v_opav or v_op);
     v_jarvis := v_admin or 'painel.jarvis' = any(perms);
-    insert into public.perfis as p (id, nome, is_admin, is_supervisor, is_operador, is_operador_avancado, is_convidado, jarvis_liberado)
-    values (ua.conta_id, u.nome, v_admin, v_sup, v_op, v_opav, v_conv, v_jarvis)
+    v_cred   := not (v_admin or v_sup) and 'painel.creditos.consulta' = any(perms);
+    insert into public.perfis as p (id, nome, is_admin, is_supervisor, is_operador, is_operador_avancado, is_convidado, jarvis_liberado, creditos_consulta)
+    values (ua.conta_id, u.nome, v_admin, v_sup, v_op, v_opav, v_conv, v_jarvis, v_cred)
     on conflict (id) do update set nome = excluded.nome, is_admin = excluded.is_admin, is_supervisor = excluded.is_supervisor,
       is_operador = excluded.is_operador, is_operador_avancado = excluded.is_operador_avancado,
-      is_convidado = excluded.is_convidado, jarvis_liberado = excluded.jarvis_liberado;
+      is_convidado = excluded.is_convidado, jarvis_liberado = excluded.jarvis_liberado, creditos_consulta = excluded.creditos_consulta;
     return 'ok';
 
   elsif p_app = 'validador-email' then
@@ -458,6 +459,7 @@ insert into public.acesso_permissoes (app_id, codigo, nome, grupo, ordem) values
   ('suprimentos','painel.contratos','Contratos: lista, agenda, aditivos e medições (sem isto a pessoa é Convidado)','Operação',5),
   ('suprimentos','painel.cap','Controle de CAP — lançar entregas e devoluções (Operador avançado)','Operação',6),
   ('suprimentos','painel.creditos','Crédito entre obras, CAP e Financeiro (Supervisor)','Gestão',7),
+  ('suprimentos','painel.creditos.consulta','Crédito entre obras — só consulta (ver, sem lançar nem editar)','Consulta',11),
   ('suprimentos','painel.jarvis','Jarvis (assistente)','Gestão',8),
   ('suprimentos','painel.importar','Importar e publicar o relatório do Sienge (Administrador)','Administração',9),
   ('suprimentos','painel.usuarios','Gerir usuários e a Central de acessos (Administrador)','Administração',10),
@@ -532,6 +534,8 @@ insert into public.acesso_perfis (app_id, nome, descricao, permissoes, todas_obr
     array['painel.suprimentos','painel.fluxo','painel.criticos','painel.cotacoes','painel.contratos','painel.cap'], true),
   ('suprimentos','Operador','Consulta + contratos',
     array['painel.suprimentos','painel.fluxo','painel.criticos','painel.cotacoes','painel.contratos'], true),
+  ('suprimentos','Operador + consulta de créditos','Consulta + contratos + ver o Crédito entre obras (sem lançar)',
+    array['painel.suprimentos','painel.fluxo','painel.criticos','painel.cotacoes','painel.creditos.consulta','painel.contratos'], true),
   ('suprimentos','Convidado','Só as abas abertas',
     array['painel.suprimentos','painel.fluxo','painel.criticos','painel.cotacoes'], true),
   ('validador-email','Usuário','Usa a triagem do próprio Outlook', array['validador.usar'], true),
