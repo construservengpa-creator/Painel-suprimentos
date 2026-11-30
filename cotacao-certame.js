@@ -132,7 +132,7 @@
   #tab-certames .btn.wa:hover{background:#3be07a}
   #tab-certames input.cert-in{background:var(--asphalt-2);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:6px 8px;font:13px var(--font-body);width:100%}
   #tab-certames input.cert-qtd{width:96px;text-align:right}
-  #tab-certames .cert-sel-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;position:sticky;bottom:0;background:var(--asphalt-2);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-top:12px;z-index:5;box-shadow:0 -8px 18px -10px rgba(0,0,0,.25)}
+  #tab-certames .cert-sel-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;position:relative;background:var(--asphalt-2);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-top:12px}
   /* lista de insumos pendentes: cabeçalho fixo por cima das linhas (os botões liga/desliga são position:relative e
      vazavam por cima dele), linhas alinhadas ao centro e coluna de marcar estreita */
   #tab-certames .cert-pend{max-height:min(460px,calc(100vh - 260px));overflow:auto}
