@@ -132,7 +132,16 @@
   #tab-certames .btn.wa:hover{background:#3be07a}
   #tab-certames input.cert-in{background:var(--asphalt-2);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:6px 8px;font:13px var(--font-body);width:100%}
   #tab-certames input.cert-qtd{width:96px;text-align:right}
-  #tab-certames .cert-sel-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;position:sticky;bottom:0;background:var(--asphalt-2);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-top:12px;z-index:5}
+  #tab-certames .cert-sel-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;position:sticky;bottom:0;background:var(--asphalt-2);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-top:12px;z-index:5;box-shadow:0 -8px 18px -10px rgba(0,0,0,.25)}
+  /* lista de insumos pendentes: cabeçalho fixo por cima das linhas (os botões liga/desliga são position:relative e
+     vazavam por cima dele), linhas alinhadas ao centro e coluna de marcar estreita */
+  #tab-certames .cert-pend{max-height:min(460px,calc(100vh - 260px));overflow:auto}
+  #tab-certames .cert-pend table.data thead th{z-index:3;box-shadow:inset 0 -1px 0 var(--line)}
+  #tab-certames .cert-pend table.data td{vertical-align:middle;padding-top:8px;padding-bottom:8px}
+  #tab-certames .cert-pend table.data th:first-child,#tab-certames .cert-pend table.data td:first-child{width:56px;padding-right:4px}
+  #tab-certames .cert-pend table.data td.wrap{min-width:220px}
+  #tab-certames .cert-pend tbody tr{cursor:pointer}
+  #tab-certames .cert-pend tbody tr.marcada{background:color-mix(in srgb,#22A35A 9%,transparent)}
   #certModal .modal{max-width:760px}
   #certModal table.data td{vertical-align:middle}
   #certModal input,#certModal select,#certModal textarea{background:var(--asphalt-2);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:7px 9px;font:13px var(--font-body);width:100%}
@@ -405,7 +414,7 @@
             <select id="cnComp"><option value="">Todos os compradores</option>${comps.map(o => `<option>${h(o)}</option>`).join('')}</select>
             <label style="display:flex;gap:6px;align-items:center;font-size:12.5px;color:var(--text-dim)"><input type="checkbox" id="cnSoSel" style="width:auto"> Só marcados</label>
           </div>
-          <div class="table-scroll" style="max-height:460px;overflow:auto"><table class="data"><thead><tr>
+          <div class="table-scroll cert-pend"><table class="data"><thead><tr>
             <th><input type="checkbox" id="cnTodos" style="width:auto" title="Marcar todos os visíveis"></th><th>Solicitação</th><th>Obra</th><th>Insumo</th><th class="num">Qtd.</th><th>Un.</th><th>Comprador</th><th>Chegada na obra</th>
           </tr></thead><tbody id="cnTb"></tbody></table></div>
           <div class="cert-sel-bar">
@@ -427,13 +436,15 @@
       const rows = visiveis();
       $('#cnTb').innerHTML = rows.slice(0, 800).map(r => {
         const k = chaveLinha(r);
-        return `<tr><td><input type="checkbox" data-k="${h(k)}" ${S.selecao.has(k) ? 'checked' : ''} style="width:auto"></td>
+        return `<tr class="${S.selecao.has(k) ? 'marcada' : ''}"><td><input type="checkbox" data-k="${h(k)}" ${S.selecao.has(k) ? 'checked' : ''} style="width:auto"></td>
           <td class="mono">${h(r.numSolicitacao)}</td><td>${h(r.obraLabel)}</td>
           <td class="wrap">${h(r.descricaoInsumo)}${r.detalhe ? `<span class="cert-sub">${h(r.detalhe)}</span>` : ''}</td>
           <td class="num">${num(r.qtdSolicitadaNum)}</td><td>${h(r.unidadeMovimento || '')}</td><td>${h(r.compradorDistribuidoLabel || '')}</td>
           <td>${r.dChegada ? r.dChegada.toLocaleDateString('pt-BR') : '—'}</td></tr>`;
       }).join('') || `<tr><td colspan="8"><div class="cert-vazio">Nada encontrado com esses filtros.</div></td></tr>`;
-      $$('#cnTb input[data-k]').forEach(cb => cb.addEventListener('change', () => { cb.checked ? S.selecao.add(cb.dataset.k) : S.selecao.delete(cb.dataset.k); resumo(); }));
+      $$('#cnTb input[data-k]').forEach(cb => cb.addEventListener('change', () => { cb.checked ? S.selecao.add(cb.dataset.k) : S.selecao.delete(cb.dataset.k); cb.closest('tr').classList.toggle('marcada', cb.checked); resumo(); }));
+      // clicar em qualquer ponto da linha marca/desmarca (não só no botão)
+      $$('#cnTb tr').forEach(tr => tr.addEventListener('click', e => { const cb = tr.querySelector('input[data-k]'); if (!cb || e.target === cb) return; cb.checked = !cb.checked; cb.dispatchEvent(new Event('change')); }));
       resumo();
     };
     const resumo = () => {
