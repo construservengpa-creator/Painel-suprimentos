@@ -1161,8 +1161,8 @@
     FF().instalarCss();
     const st = f.id ? FF().status(f) : null;
     const bd = modal(f.id ? 'Ficha do fornecedor — ' + f.nome : 'Novo fornecedor', `
-      ${st ? `<p class="ctr-note" style="margin-top:0">${pill(st)} ${f.ficha_atualizada_em ? `Última atualização ${f.ficha_atualizada_via === 'link' ? 'pelo fornecedor (link)' : 'no painel'}${f.ficha_atualizada_por_nome ? ' — ' + h(f.ficha_atualizada_por_nome) : ''} em ${fmtDataHora(f.ficha_atualizada_em)}.` : 'O fornecedor ainda não enviou a ficha.'}</p>` : `<p class="ctr-note" style="margin-top:0">Para salvar basta a razão social e o WhatsApp. O restante da ficha pode ser preenchido aqui ou pelo próprio fornecedor, pelo link enviado no WhatsApp.</p>`}
-      <div id="efFicha" class="ef-ficha">${FF().formHtml(f)}
+      ${st ? `<p class="ctr-note" style="margin-top:0">${pill(st)} ${f.ficha_atualizada_em ? `Última atualização ${f.ficha_atualizada_via === 'link' ? 'pelo fornecedor (link)' : 'no painel'}${f.ficha_atualizada_por_nome ? ' — ' + h(f.ficha_atualizada_por_nome) : ''} em ${fmtDataHora(f.ficha_atualizada_em)}.` : 'O fornecedor ainda não enviou a ficha.'}</p>` : `<p class="ctr-note" style="margin-top:0">Para salvar são obrigatórios a razão social, o CNPJ/CPF, a pessoa de contato e o WhatsApp. O restante da ficha pode ser preenchido aqui ou pelo próprio fornecedor, pelo link enviado no WhatsApp.</p>`}
+      <div id="efFicha" class="ef-ficha">${FF().formHtml(f, { painel: true })}
         <fieldset class="ff-sec"><legend>Uso interno</legend><div class="ff-grid">
           <label class="ff-campo"><span>Insumos que fornece</span><input id="efIns" value="${h(f.insumos || '')}" placeholder="Ex.: brita, areia, CAP"></label>
           <label class="ff-campo ff-chk" style="align-self:end"><input type="checkbox" id="efAtivo" ${f.ativo ? 'checked' : ''}><span>Ativo (aparece para convite)</span></label>
@@ -1172,8 +1172,8 @@
       ...(f.id ? [{ t: '🖨 Imprimir', cls: 'ghost', fn: (bd) => FF().imprimir(Object.assign({}, f, FF().ler($('#efFicha', bd)))) }] : []),
       { t: 'Salvar', cls: 'primary', fn: async (bd) => {
         const raiz = $('#efFicha', bd), d = FF().ler(raiz);
-        if (!d.nome) { FF().marcar(raiz, [{ k: 'nome' }]); return alert('Informe a razão social do fornecedor.'); }
-        if (!d.telefone || d.telefone.length < 12) { FF().marcar(raiz, [{ k: 'telefone' }]); return alert('Informe o WhatsApp com DDD (ex.: (91) 99999-9999).'); }
+        const faltam = FF().faltasPainel(d);
+        if (faltam.length) { FF().marcar(raiz, faltam); return alert('Preencha os campos obrigatórios:\n' + faltam.map(x => '• ' + x.t).join('\n')); }
         const formato = FF().problemas(d, true);
         if (formato.length) { FF().marcar(raiz, formato); return alert('Confira:\n' + formato.map(x => '• ' + x.t + ' — ' + x.msg).join('\n')); }
         const row = Object.assign({}, d, { insumos: $('#efIns', bd).value.trim() || null, observacao: $('#efObs', bd).value.trim() || null, ativo: $('#efAtivo', bd).checked });
