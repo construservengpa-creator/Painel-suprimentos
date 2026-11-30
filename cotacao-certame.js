@@ -96,6 +96,7 @@
     processos: [], resumo: {}, fornecedores: [],
     atual: null,              // { p, itens, convites, respostas }
     selecao: new Set(),       // chaves das linhas de solicitação marcadas
+    avulsos: [],              // itens digitados à mão ou importados do Excel: { insumo, detalhe, unidade, quantidade, obra }
     preSelecao: null,         // linhas vindas da aba Solicitações
     escolha: {},              // vencedor escolhido na tela: itemId -> conviteId | 'global' -> conviteId
     canal: null, carregado: false
@@ -141,6 +142,13 @@
   #tab-certames .cert-pend table.data th:first-child,#tab-certames .cert-pend table.data td:first-child{width:56px;padding-right:4px}
   #tab-certames .cert-pend table.data td.wrap{min-width:220px}
   #tab-certames .cert-pend tbody tr{cursor:pointer}
+  #tab-certames .cert-av-form{display:grid;grid-template-columns:minmax(200px,2fr) minmax(160px,1.5fr) 90px 110px minmax(140px,1fr) auto;gap:8px;align-items:end;margin-bottom:12px}
+  #tab-certames .cert-av-form label{display:flex;flex-direction:column;gap:4px;font-size:11.5px;color:var(--text-dim)}
+  #tab-certames .cert-av-form input{background:var(--asphalt-2);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:7px 9px;font:13px var(--font-body);width:100%;min-width:0}
+  #tab-certames .cert-av-acoes{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;font-size:12px;color:var(--text-dim)}
+  #tab-certames .cert-av-acoes a{color:var(--teal);cursor:pointer;text-decoration:underline}
+  #tab-certames .cert-av td{vertical-align:middle}
+  @media (max-width:900px){#tab-certames .cert-av-form{grid-template-columns:1fr 1fr}#tab-certames .cert-av-form label:first-child{grid-column:1/-1}}
   #tab-certames .cert-pend tbody tr.marcada{background:color-mix(in srgb,#22A35A 9%,transparent)}
   #certModal .modal{max-width:760px}
   #certModal table.data td{vertical-align:middle}
@@ -417,13 +425,33 @@
           <div class="table-scroll cert-pend"><table class="data"><thead><tr>
             <th><input type="checkbox" id="cnTodos" style="width:auto" title="Marcar todos os visíveis"></th><th>Solicitação</th><th>Obra</th><th>Insumo</th><th class="num">Qtd.</th><th>Un.</th><th>Comprador</th><th>Chegada na obra</th>
           </tr></thead><tbody id="cnTb"></tbody></table></div>
+        </div></div>
+      <div class="ctr-card"><header><h3>3. Itens avulsos</h3><p>insumos que não estão nas solicitações · digite um a um ou importe de uma planilha do Excel</p></header>
+        <div class="ctr-body">
+          <div class="cert-av-form">
+            <label>Insumo *<input id="avInsumo" placeholder="Ex.: Cimento CP-II 50kg"></label>
+            <label>Especificação / detalhe<input id="avDetalhe" placeholder="Marca, medida, norma…"></label>
+            <label>Unidade<input id="avUn" placeholder="un, sc, m³…"></label>
+            <label>Quantidade *<input id="avQtd" type="number" min="0" step="any" placeholder="0"></label>
+            <label>Obra (opcional)<input id="avObra" list="avObras" placeholder="Obra"><datalist id="avObras">${obras.map(o => `<option value="${h(o)}">`).join('')}</datalist></label>
+            <button class="btn" id="avAdd" type="button">+ Adicionar</button>
+          </div>
+          <div class="cert-av-acoes">
+            <button class="btn small" id="avImp" type="button">📥 Importar planilha (Excel)</button>
+            <input type="file" id="avArq" accept=".xlsx,.xls,.csv" hidden>
+            <a id="avModelo">Baixar modelo da planilha</a>
+            <span>· colunas: Insumo, Especificação, Unidade, Quantidade, Obra</span>
+            <span style="flex:1"></span>
+            <a id="avLimpar">Remover todos</a>
+          </div>
+          <div class="table-scroll cert-av"><table class="data"><thead><tr><th>#</th><th>Insumo</th><th>Especificação</th><th>Un.</th><th class="num">Qtd.</th><th>Obra</th><th></th></tr></thead><tbody id="avTb"></tbody></table></div>
+        </div></div>
           <div class="cert-sel-bar">
             <span id="cnResumo" style="font-size:13px"></span>
             <label style="display:flex;gap:6px;align-items:center;font-size:12.5px;color:var(--text-dim)"><input type="checkbox" id="cnAgrupar" checked style="width:auto"> Agrupar insumos iguais (soma as quantidades)</label>
             <span style="flex:1"></span>
             <button class="btn primary" id="cnCriar">Criar certame</button>
           </div>
-        </div></div>
       </div>`;
     const visiveis = () => {
       const q = ($('#cnBusca').value || '').trim().toUpperCase();
@@ -448,23 +476,77 @@
       resumo();
     };
     const resumo = () => {
-      const n = todas.filter(r => S.selecao.has(chaveLinha(r))).length;
-      $('#cnResumo').innerHTML = `<b>${n}</b> linha(s) marcada(s)`;
+      const n = todas.filter(r => S.selecao.has(chaveLinha(r))).length, a = S.avulsos.length;
+      $('#cnResumo').innerHTML = `<b>${n}</b> linha(s) marcada(s)${a ? ` + <b>${a}</b> item(ns) avulso(s)` : ''}`;
     };
+    /* ---- itens avulsos ---- */
+    const pintarAv = () => {
+      $('#avTb').innerHTML = S.avulsos.map((a, n) => `<tr><td>${n + 1}</td><td class="wrap">${h(a.insumo)}</td><td class="wrap">${h(a.detalhe)}</td><td>${h(a.unidade)}</td>
+        <td class="num"><input class="cert-in cert-qtd" type="number" min="0" step="any" data-av="${n}" value="${a.quantidade}"></td><td>${h(a.obra)}</td>
+        <td><button class="btn small" data-avdel="${n}" title="Remover">✕</button></td></tr>`).join('')
+        || `<tr><td colspan="7"><div class="cert-vazio" style="padding:16px">Nenhum item avulso. Use o formulário acima ou importe uma planilha.</div></td></tr>`;
+      $$('#avTb input[data-av]').forEach(i => i.addEventListener('change', () => { const v = Number(i.value); S.avulsos[+i.dataset.av].quantidade = v > 0 ? v : 1; i.value = S.avulsos[+i.dataset.av].quantidade; }));
+      $$('#avTb button[data-avdel]').forEach(b => b.addEventListener('click', () => { S.avulsos.splice(+b.dataset.avdel, 1); pintarAv(); }));
+      resumo();
+    };
+    const numBr = v => { if (typeof v === 'number') return v; const t = String(v == null ? '' : v).trim().replace(/\s/g, ''); return Number(/,\d+$/.test(t) ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '')); };
+    $('#avAdd').addEventListener('click', () => {
+      const insumo = $('#avInsumo').value.trim(), qtd = numBr($('#avQtd').value);
+      if (!insumo) { alert('Informe o insumo.'); $('#avInsumo').focus(); return; }
+      if (!(qtd > 0)) { alert('Informe a quantidade.'); $('#avQtd').focus(); return; }
+      S.avulsos.push({ insumo, detalhe: $('#avDetalhe').value.trim(), unidade: $('#avUn').value.trim(), quantidade: qtd, obra: $('#avObra').value.trim() });
+      ['avInsumo', 'avDetalhe', 'avQtd'].forEach(id => $('#' + id).value = '');
+      $('#avInsumo').focus(); pintarAv();
+    });
+    $$('#tab-certames .cert-av-form input').forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#avAdd').click(); } }));
+    $('#avLimpar').addEventListener('click', () => { if (S.avulsos.length && confirm('Remover todos os itens avulsos?')) { S.avulsos = []; pintarAv(); } });
+    $('#avModelo').addEventListener('click', () => window.comXLSX(() => {
+      const ws = XLSX.utils.aoa_to_sheet([['Insumo', 'Especificação', 'Unidade', 'Quantidade', 'Obra'], ['Cimento CP-II 50kg', 'Saco 50 kg', 'sc', 100, ''], ['Brita 1', '', 'm³', 30, '']]);
+      ws['!cols'] = [{ wch: 36 }, { wch: 28 }, { wch: 10 }, { wch: 12 }, { wch: 30 }];
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Itens'); XLSX.writeFile(wb, 'modelo-itens-certame.xlsx');
+    }));
+    $('#avImp').addEventListener('click', () => $('#avArq').click());
+    $('#avArq').addEventListener('change', async e => {
+      const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+      try {
+        await window.garantirXLSX();
+        const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
+        const linhas = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '', raw: true });
+        const norm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+        // acha a linha de cabeçalho (a primeira que tenha uma coluna de insumo/descrição)
+        const ehIns = c => /^(insumo|descricao|descricao do insumo|item|material|produto)$/.test(norm(c));
+        const hi = linhas.findIndex(l => l.some(ehIns));
+        if (hi < 0) { alert('Não achei o cabeçalho na planilha. A primeira linha precisa ter uma coluna "Insumo" (ou "Descrição") e uma "Quantidade". Baixe o modelo para ver o formato.'); return; }
+        const cab = linhas[hi].map(norm);
+        const col = (...nomes) => cab.findIndex(c => nomes.some(n => c === n || c.startsWith(n)));
+        const ci = cab.findIndex(ehIns), cq = col('quantidade', 'qtd', 'qtde', 'quant'), cu = col('unidade', 'un', 'und', 'unid'),
+              cd = col('especificacao', 'detalhe', 'complemento', 'observacao'), co = col('obra', 'centro de custo');
+        if (cq < 0) { alert('Não achei a coluna "Quantidade" na planilha.'); return; }
+        let ok = 0, sem = 0;
+        linhas.slice(hi + 1).forEach(l => {
+          const insumo = String(l[ci] == null ? '' : l[ci]).trim(); if (!insumo) return;
+          const q = numBr(l[cq]); if (!(q > 0)) { sem++; return; }
+          S.avulsos.push({ insumo, detalhe: cd >= 0 ? String(l[cd] || '').trim() : '', unidade: cu >= 0 ? String(l[cu] || '').trim() : '', quantidade: q, obra: co >= 0 ? String(l[co] || '').trim() : '' });
+          ok++;
+        });
+        pintarAv();
+        toast(`${ok} item(ns) importado(s) da planilha.` + (sem ? ` ${sem} linha(s) sem quantidade foram ignoradas.` : ''));
+      } catch (err) { erro(err, 'Não foi possível ler a planilha.'); }
+    });
     ['cnBusca', 'cnObra', 'cnComp', 'cnSoSel'].forEach(id => $('#' + id).addEventListener(id === 'cnBusca' ? 'input' : 'change', pintar));
     $('#cnTodos').addEventListener('change', e => { visiveis().forEach(r => e.target.checked ? S.selecao.add(chaveLinha(r)) : S.selecao.delete(chaveLinha(r))); pintar(); });
     $('#cnCriar').addEventListener('click', () => criarCertame(todas.filter(r => S.selecao.has(chaveLinha(r)))));
-    pintar();
+    pintar(); pintarAv();
   }
   async function criarCertame(linhas){
     const titulo = $('#cnTitulo').value.trim();
     if (!titulo) { alert('Informe o título do certame.'); $('#cnTitulo').focus(); return; }
-    if (!linhas.length) { alert('Marque pelo menos um insumo das solicitações pendentes.'); return; }
+    if (!linhas.length && !S.avulsos.length) { alert('Marque pelo menos um insumo das solicitações pendentes ou adicione um item avulso.'); return; }
     const prazo = $('#cnPrazo').value;
     let itens = linhas.map(r => ({
       num_solicitacao: String(r.numSolicitacao || ''), obra: r.obraLabel || '', insumo: r.descricaoInsumo || '(sem descrição)',
       detalhe: r.detalhe || '', unidade: r.unidadeMovimento || '', quantidade: Number(r.qtdSolicitadaNum) > 0 ? Number(r.qtdSolicitadaNum) : 1
-    }));
+    })).concat(S.avulsos.map(a => ({ num_solicitacao: '', obra: a.obra || '', insumo: a.insumo, detalhe: a.detalhe || '', unidade: a.unidade || '', quantidade: a.quantidade })));
     if ($('#cnAgrupar').checked) {
       const g = new Map();
       itens.forEach(i => {
@@ -492,7 +574,7 @@
       if (error) throw error;
       const { error: e2 } = await SB().from('cotacao_itens').insert(itens.map((i, n) => Object.assign(i, { processo_id: p.id, ordem: n + 1 })));
       if (e2) throw e2;
-      S.selecao = new Set();
+      S.selecao = new Set(); S.avulsos = [];
       await carregarLista();
       toast(`Certame ${numCert(p.id)} criado. Agora convide os fornecedores.`);
       await abrir(p.id);
