@@ -705,3 +705,98 @@ do $$ begin
     grant execute on function public.acesso_importar_existentes() to service_role;
   end if;
 end $$;
+
+-- ---------------------------------------------------------------------
+-- 8. Quem se cadastra sozinho (tela de login do Painel) entra na central
+--    na hora, como Convidado no Painel — mesmo antes de confirmar o e-mail.
+--    Logins criados pela própria central ou pelo CAP-Refeições já têm dono
+--    e ficam de fora. Um erro aqui nunca impede o cadastro.
+-- ---------------------------------------------------------------------
+create or replace function private.acesso_incluir_login(p_conta uuid) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare a record; m jsonb; v_email text; v_uid uuid; v_pf bigint;
+begin
+  select id, email, raw_user_meta_data into a from auth.users where id = p_conta;
+  if not found or a.email is null then return null; end if;
+  m := coalesce(a.raw_user_meta_data, '{}'::jsonb);
+  if coalesce(m->>'criado_pela_central', '') = 'true' or coalesce(m->>'app', '') = 'medicoes'
+     or coalesce(current_setting('sismed.admin_create', true), '') = '1' then return null; end if;
+  -- já está na central por este login
+  if exists (select 1 from public.acesso_usuario_apps where conta_id = p_conta) then return null; end if;
+  v_email := lower(a.email);
+  insert into public.acesso_usuarios (nome, email) values (coalesce(nullif(btrim(m->>'nome'), ''), v_email), v_email)
+    on conflict (lower(email)) where email is not null do nothing
+    returning id into v_uid;
+  if v_uid is null then select id into v_uid from public.acesso_usuarios where lower(email) = v_email; end if;
+  select id into v_pf from public.acesso_perfis where app_id = 'suprimentos' and nome = 'Convidado';
+  -- a pessoa já cadastrada na central sem login no Painel ganha este login
+  insert into public.acesso_usuario_apps (usuario_id, app_id, perfil_id, todas_obras, conta_email, conta_id)
+    values (v_uid, 'suprimentos', v_pf, true, v_email, p_conta)
+    on conflict (usuario_id, app_id) do update set conta_id = excluded.conta_id, conta_email = excluded.conta_email
+      where public.acesso_usuario_apps.conta_id is null;
+  return v_uid;
+end $$;
+revoke all on function private.acesso_incluir_login(uuid) from public, anon, authenticated;
+
+create or replace function private.tg_auth_novo_login() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  begin
+    perform private.acesso_incluir_login(new.id);
+  exception when others then
+    raise warning 'central de acessos: não incluiu o login %: %', new.email, sqlerrm;
+  end;
+  return null;
+end $$;
+drop trigger if exists acesso_novo_login on auth.users;
+create trigger acesso_novo_login after insert on auth.users
+  for each row execute procedure private.tg_auth_novo_login();
+
+-- quem já tinha se cadastrado e não estava na central
+do $$ declare r record; begin
+  for r in select a.id from auth.users a
+            where not exists (select 1 from public.acesso_usuario_apps ua where ua.conta_id = a.id)
+              and not exists (select 1 from public.acesso_usuarios u where lower(u.email) = lower(a.email))
+              and (to_regclass('medicoes.usuarios') is null or not exists (select 1 from medicoes.usuarios mu where mu.id = a.id)) loop
+    perform private.acesso_incluir_login(r.id);
+  end loop;
+end $$;
+
+-- ---------------------------------------------------------------------
+-- 9. E-mail não confirmado: a central mostra e o administrador pode
+--    dispensar a confirmação (a pessoa entra direto com a senha que criou)
+-- ---------------------------------------------------------------------
+create or replace function public.acesso_emails_pendentes()
+returns table (usuario_id uuid, email text, criado_em timestamptz)
+language sql stable security definer set search_path = public as $$
+  select u.id, a.email::text, a.created_at
+    from public.acesso_usuarios u
+    join auth.users a on a.email_confirmed_at is null and (
+         a.id in (select ua.conta_id from public.acesso_usuario_apps ua where ua.usuario_id = u.id)
+      or lower(a.email) = lower(u.email))
+   where private.is_central_admin(auth.uid());
+$$;
+revoke all on function public.acesso_emails_pendentes() from public, anon;
+grant execute on function public.acesso_emails_pendentes() to authenticated;
+
+create or replace function public.acesso_dispensar_confirmacao(p_usuario uuid) returns int
+language plpgsql security definer set search_path = public as $$
+declare n int; v_emails text;
+begin
+  if not private.is_central_admin(auth.uid()) then
+    raise exception 'Só o administrador do Painel pode dispensar a confirmação do e-mail.';
+  end if;
+  with alt as (
+    update auth.users a set email_confirmed_at = now(), updated_at = now()
+     where a.email_confirmed_at is null and (
+           a.id in (select ua.conta_id from public.acesso_usuario_apps ua where ua.usuario_id = p_usuario)
+        or lower(a.email) = (select lower(u.email) from public.acesso_usuarios u where u.id = p_usuario))
+    returning a.email)
+  select count(*), string_agg(email, ', ') into n, v_emails from alt;
+  if n > 0 then
+    perform private.acesso_log_add(p_usuario, null, 'dispensou confirmação do e-mail', jsonb_build_object('email', v_emails));
+  end if;
+  return n;
+end $$;
+revoke all on function public.acesso_dispensar_confirmacao(uuid) from public, anon;
+grant execute on function public.acesso_dispensar_confirmacao(uuid) to authenticated;
