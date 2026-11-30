@@ -51,6 +51,9 @@
   };
   const podeLancar = () => { const p = window.PERFIL || {}; return !!(p.logado && (p.isAdmin || p.isSupervisor || p.isOperador || p.isOperadorAvancado)); };
   const ehGestor = () => { const p = window.PERFIL || {}; return !!(p.isAdmin || p.isSupervisor); };
+  // um certame só pode ser alterado por quem o criou ou por um administrador (o banco aplica a mesma regra)
+  const podeEditarCertame = proc => { const P = window.PERFIL || {}; return !!(P.logado && (P.isAdmin || (podeLancar() && proc && proc.criado_por && proc.criado_por === P.id))); };
+  const podeExcluirCertame = proc => { const P = window.PERFIL || {}; return !!(P.logado && (P.isAdmin || (podeEditarCertame(proc) && proc.status === 'rascunho'))); };
   const numCert = id => 'COT-' + String(id).padStart(4, '0');
 
   const STATUS = {
@@ -142,6 +145,13 @@
   #tab-certames .cert-pend table.data th:first-child,#tab-certames .cert-pend table.data td:first-child{width:56px;padding-right:4px}
   #tab-certames .cert-pend table.data td.wrap{min-width:220px}
   #tab-certames .cert-pend tbody tr{cursor:pointer}
+  #tab-certames .ctr-card>header{cursor:pointer;user-select:none;position:relative;padding-right:40px}
+  #tab-certames .ctr-card>header::after{content:'';position:absolute;right:18px;top:20px;width:7px;height:7px;border-right:2px solid var(--text-dim);border-bottom:2px solid var(--text-dim);transform:rotate(45deg);transition:transform .15s}
+  #tab-certames .ctr-card>header:hover h3{color:var(--yellow)}
+  #tab-certames .ctr-card.recolhido>header{padding-bottom:14px}
+  #tab-certames .ctr-card.recolhido>header::after{transform:rotate(-45deg)}
+  #tab-certames .ctr-card.recolhido>:not(header){display:none !important}
+  #tab-certames .cert-dono{font-size:12.5px;color:var(--text-dim);border:1px dashed var(--line);border-radius:8px;padding:8px 12px;margin-bottom:12px}
   #tab-certames .cert-av-form{display:grid;grid-template-columns:minmax(200px,2fr) minmax(160px,1.5fr) 90px 110px minmax(140px,1fr) auto;gap:8px;align-items:end;margin-bottom:12px}
   #tab-certames .cert-av-form label{display:flex;flex-direction:column;gap:4px;font-size:11.5px;color:var(--text-dim)}
   #tab-certames .cert-av-form input{background:var(--asphalt-2);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:7px 9px;font:13px var(--font-body);width:100%;min-width:0}
@@ -320,10 +330,29 @@
        <div id="certCorpo"></div>`;
     $$('.cert-tabs button', el).forEach(b => b.addEventListener('click', () => { S.view = b.dataset.v; render(); }));
     const corpo = $('#certCorpo', el);
-    if (S.view === 'novo') return renderNovo(corpo);
-    if (S.view === 'fornecedores') return renderFornecedores(corpo);
-    if (S.view === 'detalhe' && S.atual) return renderDetalhe(corpo);
-    return renderLista(corpo);
+    if (S.view === 'novo') renderNovo(corpo);
+    else if (S.view === 'fornecedores') renderFornecedores(corpo);
+    else if (S.view === 'detalhe' && S.atual) renderDetalhe(corpo);
+    else renderLista(corpo);
+    ligarRecolher(el);
+  }
+  /* quadros recolhíveis: clicar no título recolhe/expande; fica lembrado neste navegador */
+  const KEY_REC = 'certQuadrosRecolhidos';
+  const recolhidos = () => { try { return JSON.parse(localStorage.getItem(KEY_REC) || '[]') || []; } catch (e) { return []; } };
+  function ligarRecolher(el){
+    const lista = recolhidos();
+    $$('.ctr-card>header', el).forEach(hd => {
+      const card = hd.parentElement, nome = S.view + '|' + ((hd.querySelector('h3') || hd).textContent || '').trim();
+      if (!card.querySelector(':scope>:not(header)')) return; // quadro só com título: nada para recolher
+      card.classList.toggle('recolhido', lista.includes(nome));
+      hd.title = 'Clique para recolher/expandir';
+      hd.addEventListener('click', e => {
+        if (e.target.closest('button,a,input,select,textarea,label')) return;
+        const f = card.classList.toggle('recolhido');
+        let l = recolhidos().filter(k => k !== nome); if (f) l.push(nome);
+        try { localStorage.setItem(KEY_REC, JSON.stringify(l)); } catch (er) {}
+      });
+    });
   }
   function cabecalho(){
     return `<div class="ctr-head"><h2>Cotação de Preços<span class="ctr-sub">Insumos das solicitações pendentes → convite pelo WhatsApp → mapa comparativo → vencedor do certame</span></h2></div>`;
@@ -615,7 +644,7 @@
   }
 
   function renderDetalhe(corpo){
-    const A = S.atual, p = A.p, edita = podeLancar();
+    const A = S.atual, p = A.p, edita = podeEditarCertame(p);
     const aberto = p.status === 'rascunho' || p.status === 'em_cotacao';
     const m = calcularMapa();
     const resp = A.convites.filter(c => c.status === 'respondido').length;
@@ -627,8 +656,9 @@
         ${edita && p.status === 'em_analise' ? `<button class="btn small" id="cdReabrir">Reabrir recebimento</button>` : ''}
         ${edita && p.status === 'concluida' ? `<button class="btn small" id="cdReanalisar">Reabrir análise</button>` : ''}
         ${edita && p.status !== 'cancelada' && p.status !== 'concluida' ? `<button class="btn small" id="cdCancelar">Cancelar certame</button>` : ''}
-        ${(ehGestor() || (p.status === 'rascunho' && p.criado_por === (window.PERFIL || {}).id)) ? `<button class="btn small" id="cdExcluir" style="color:var(--red)">Excluir</button>` : ''}
+        ${podeExcluirCertame(p) ? `<button class="btn small" id="cdExcluir" style="color:var(--red)">Excluir</button>` : ''}
       </div>
+      ${!edita && podeLancar() ? `<div class="cert-dono">🔒 Somente leitura: este certame só pode ser alterado por quem o criou${p.comprador_nome ? ` (comprador: <b>${h(p.comprador_nome)}</b>)` : ''} ou por um administrador.</div>` : ''}
       <div class="ctr-card" style="margin-bottom:14px"><div class="ctr-body">
         <div style="display:flex;gap:12px;align-items:baseline;flex-wrap:wrap">
           <span class="mono" style="font-size:13px;color:var(--text-dim)">${numCert(p.id)}</span>
@@ -687,7 +717,7 @@
   function renderMapa(el, m){
     const A = S.atual, p = A.p;
     if (!m || !m.conv.length) { el.innerHTML = `<div class="cert-vazio">O mapa aparece quando chegar a primeira proposta.</div>`; return; }
-    const decide = podeLancar() && (p.status === 'em_analise' || p.status === 'em_cotacao');
+    const decide = podeEditarCertame(p) && (p.status === 'em_analise' || p.status === 'em_cotacao');
     const crit = p.criterio;
     const res = resultado(m);
     const vg = crit === 'global' ? vencedorGlobal(m) : null;
@@ -757,10 +787,10 @@
       <div class="ctr-toolbar" style="margin-top:12px;margin-bottom:0">
         <button class="btn small" id="cdImprimir">🖨 Imprimir mapa comparativo</button>
         <button class="btn small" id="cdCsv">⬇ Exportar CSV</button>
-        ${podeLancar() ? `<button class="btn small" id="cdRegCrit" title="Grava os preços recebidos no histórico da aba Cotação de Insumos Críticos">📈 Registrar na Cotação de Insumos Críticos</button>` : ''}
+        ${podeEditarCertame(p) ? `<button class="btn small" id="cdRegCrit" title="Grava os preços recebidos no histórico da aba Cotação de Insumos Críticos">📈 Registrar na Cotação de Insumos Críticos</button>` : ''}
         <span style="flex:1"></span>
         ${decide ? `<button class="btn small" id="cdSugestao">Usar sugestão (menor custo líquido)</button><button class="btn primary" id="cdConcluir">Indicar vencedor e concluir certame</button>` : ''}
-        ${p.status === 'concluida' && podeLancar() ? `<button class="btn small wa" id="cdAvisarVenc">Avisar vencedor(es) pelo WhatsApp 📲</button>` : ''}
+        ${p.status === 'concluida' && podeEditarCertame(p) ? `<button class="btn small wa" id="cdAvisarVenc">Avisar vencedor(es) pelo WhatsApp 📲</button>` : ''}
       </div>`;
 
     $$('input[type=radio][data-item]', el).forEach(r => r.addEventListener('change', () => { S.escolha[Number(r.dataset.item)] = Number(r.value); renderMapa(el, m); }));

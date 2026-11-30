@@ -10,6 +10,7 @@
 --   leitura                -> qualquer usuário logado (tema "cotacoes")
 --   criar / editar         -> private.pode_lancar_cotacao (admin, supervisor, operador, operador avançado)
 --   excluir certame        -> admin ou supervisor, ou quem criou enquanto for rascunho
+--   (substituído por cotacao_certame_dono.sql: alterar/excluir só o autor ou um administrador)
 -- O fornecedor NÃO tem login: ele só chega nos dados pelas funções
 -- cotacao_portal_* abaixo, com o token do convite (uuid aleatório), e só vê
 -- o próprio convite — nunca os preços dos concorrentes.
