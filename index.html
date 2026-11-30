@@ -675,7 +675,7 @@
        geral, suprimentos, fluxo, criticos, cotacoes -> qualquer usuário logado
        contratos -> logado que não seja Convidado
        cap       -> admin, supervisor ou operador avançado
-       creditos  -> admin ou supervisor
+       creditos  -> admin, supervisor ou quem tem a consulta de créditos liberada
      ============================================================ */
   window.TEMAS_PAINEL = {
     geral:'Geral', suprimentos:'Suprimentos', fluxo:'Conformidade do fluxo', criticos:'Insumos críticos',
@@ -688,14 +688,14 @@
     'contratos-aditivos':'contratos', 'contratos-medicoes':'contratos', 'contratos-importar':'contratos', admin:'geral', acessos:'geral'
   };
   window.PERFIL = { logado:false, id:null, nome:'', isAdmin:false, isSupervisor:false, isOperador:false,
-                    isOperadorAvancado:false, isConvidado:false, jarvisLiberado:false, schemaNovo:true };
+                    isOperadorAvancado:false, isConvidado:false, jarvisLiberado:false, creditosConsulta:false, schemaNovo:true };
   window.temaLiberado = function(tema){
     const p = window.PERFIL;
     if(!p.logado || !Object.prototype.hasOwnProperty.call(window.TEMAS_PAINEL, tema)) return false;
     const gestor = p.isAdmin || p.isSupervisor;
     if(tema === 'contratos') return !p.isConvidado;
     if(tema === 'cap') return gestor || p.isOperadorAvancado;
-    if(tema === 'creditos') return gestor;
+    if(tema === 'creditos') return gestor || !!p.creditosConsulta;
     return true;
   };
   window.temasLiberados = function(){ return Object.keys(window.TEMAS_PAINEL).filter(window.temaLiberado); };
@@ -3364,6 +3364,10 @@ nav.tabs.sidebar .nav-sec.fechada .nav-sec-caret{ transform:rotate(-90deg); }
 body.is-admin nav.tabs .tab-btn.gestor-credito-only, body.is-supervisor nav.tabs .tab-btn.gestor-credito-only{ display:flex !important; }
 body.is-operador-avancado:not(.is-admin):not(.is-supervisor) nav.tabs .tab-btn.cap-standalone-only{ display:flex !important; }
 body.is-admin nav.tabs .nav-sub-title.gestor-credito-only, body.is-supervisor nav.tabs .nav-sub-title.gestor-credito-only{ display:flex !important; }
+/* só consulta do crédito: abre a visão geral e a lista de créditos; lançar/editar seguem em .gestor-credito-only */
+body.ver-creditos nav.tabs .tab-btn.ver-creditos-only, body.ver-creditos nav.tabs .nav-sub-title.ver-creditos-only{ display:flex !important; }
+body.ver-creditos .section.ver-creditos-only, body.ver-creditos div.ver-creditos-only{ display:block !important; }
+body.ver-creditos:not(.is-admin):not(.is-supervisor):not(.is-operador-avancado) .cap-dash-card{ display:none !important; }
 .shell.collapsed .nav-sub-title{ display:none; }
 /* no celular o submenu vira uma faixa horizontal: os subtítulos sairiam no meio dos itens */
 @media (max-width:860px){ nav.tabs.sidebar .nav-sec > .nav-sub-title.nav-sub-title{ display:none !important; } nav.tabs.sidebar .nav-sec{ display:contents; } }
@@ -3580,9 +3584,9 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
           <button class="tab-btn cap-standalone-only" data-tab="creditos-cap"><span class="tab-label">Controle de CAP</span></button>
         </div>
         <div class="nav-sec" data-sec="credito">
-          <button type="button" class="nav-sub-title gestor-credito-only" aria-expanded="true"><span>Controle de crédito</span><svg class="nav-sec-caret" viewBox="0 0 10 6" width="10" height="6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-          <button class="tab-btn gestor-credito-only" data-tab="creditos-dashboard"><span class="tab-label">Visão geral do crédito</span></button>
-          <button class="tab-btn gestor-credito-only" data-tab="creditos"><span class="tab-label">Crédito entre Obras</span></button>
+          <button type="button" class="nav-sub-title gestor-credito-only ver-creditos-only" aria-expanded="true"><span>Controle de crédito</span><svg class="nav-sec-caret" viewBox="0 0 10 6" width="10" height="6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <button class="tab-btn gestor-credito-only ver-creditos-only" data-tab="creditos-dashboard"><span class="tab-label">Visão geral do crédito</span></button>
+          <button class="tab-btn gestor-credito-only ver-creditos-only" data-tab="creditos"><span class="tab-label">Crédito entre Obras</span></button>
           <button class="tab-btn gestor-credito-only" data-tab="creditos-cap"><span class="tab-label">CAP</span></button>
         </div>
       </div>
@@ -4409,7 +4413,7 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
       Resumo dos dois controles agrupados aqui: <b>Crédito entre Obras</b> (créditos lançados entre empresas/obras e seu abatimento por pedidos) e <b>CAP</b> (saldo de cimento asfáltico por pedido de compra, entregas, devoluções e estoque).
     </div>
 
-    <div class="gestor-credito-only creditos-dash-card">
+    <div class="gestor-credito-only ver-creditos-only creditos-dash-card">
       <div class="creditos-dash-card-head">
         <span class="creditos-dash-card-icon">💳</span>
         <div>
@@ -4421,7 +4425,7 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
       <div id="creditosDashPorEmpresa" style="margin-top:18px;"></div>
     </div>
 
-    <div class="creditos-dash-card">
+    <div class="creditos-dash-card cap-dash-card">
       <div class="creditos-dash-card-head">
         <span class="creditos-dash-card-icon">🛢️</span>
         <div>
@@ -5609,12 +5613,12 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
       <div class="table-wrap">
         <table>
           <thead>
-            <tr><th>Nome</th><th>Administrador</th><th>Supervisor</th><th>Operador</th><th>Operador Avançado</th><th class="col-perfil-novo" title="Só enxerga as abas abertas (as mesmas de quem não está logado), além do chat e do Jarvis, se liberado">Convidado</th><th class="col-perfil-novo" title="Libera o uso do Jarvis para este usuário">Jarvis</th><th></th></tr>
+            <tr><th>Nome</th><th>Administrador</th><th>Supervisor</th><th>Operador</th><th>Operador Avançado</th><th class="col-perfil-novo" title="Só enxerga as abas abertas (as mesmas de quem não está logado), além do chat e do Jarvis, se liberado">Convidado</th><th class="col-perfil-novo" title="Libera o uso do Jarvis para este usuário">Jarvis</th><th class="col-perfil-novo" title="Deixa ver a Visão geral do crédito e o Crédito entre Obras, sem lançar, editar nem excluir (administrador e supervisor já veem e lançam)">Ver créditos</th><th></th></tr>
           </thead>
           <tbody id="usuariosTableBody"></tbody>
         </table>
       </div>
-      <p class="col-perfil-novo" style="font-size:11.5px;color:var(--text-faint);margin-top:14px;line-height:1.5;"><b>Convidado</b> entra no painel, usa o chat e (se liberado) o Jarvis, mas só enxerga as abas abertas — as mesmas de quem não está logado; Contratos, CAP e Crédito ficam fora, inclusive no chat e nas respostas do Jarvis. Toda conta nova criada pelo próprio usuário nasce como Convidado, até um administrador atribuir outro papel. <b>Jarvis</b> libera o assistente para o usuário; ele só responde sobre os assuntos que o papel do usuário alcança. Administradores sempre têm o Jarvis.</p>
+      <p class="col-perfil-novo" style="font-size:11.5px;color:var(--text-faint);margin-top:14px;line-height:1.5;"><b>Convidado</b> entra no painel, usa o chat e (se liberado) o Jarvis, mas só enxerga as abas abertas — as mesmas de quem não está logado; Contratos, CAP e Crédito ficam fora, inclusive no chat e nas respostas do Jarvis. Toda conta nova criada pelo próprio usuário nasce como Convidado, até um administrador atribuir outro papel. <b>Ver créditos</b> deixa o usuário (operador, por exemplo) consultar a Visão geral do crédito e o Crédito entre Obras, sem lançar, editar nem excluir — e sem ganhar CAP nem Financeiro. <b>Jarvis</b> libera o assistente para o usuário; ele só responde sobre os assuntos que o papel do usuário alcança. Administradores sempre têm o Jarvis.</p>
       <p style="font-size:11.5px;color:var(--text-faint);margin-top:14px;line-height:1.5;">"Nome" é o que aparece no canto superior direito quando a pessoa está logada — por padrão é o e-mail usado no cadastro, mas pode ser alterado aqui para um nome mais legível. Administrador tem acesso total, incluindo excluir registros e importar relatórios. Supervisor pode lançar, editar e excluir créditos e vínculos, e também gerencia o CAP (incluir, editar, excluir). Operador pode lançar preços em Cotação de Insumos Críticos, mas não tem acesso ao Controle de CAP. Operador Avançado tem tudo que o Operador tem, pode também editar preços já lançados na Cotação, e tem acesso ao Controle de CAP — pode visualizar e incluir pedidos, entregas e devoluções, mas não pode editar nem excluir. Um usuário logado sem nenhum desses papéis é um "visitante": só enxerga Suprimentos, Entrega de Insumos Críticos e Cotação (leitura), sem lançar nada e sem ver Controle de Crédito nem CAP — é o papel padrão de quem cria a própria conta pelo site. Por segurança, você não pode remover seu próprio acesso de administrador por aqui.</p>
     </div>
   </section>
@@ -14964,8 +14968,8 @@ init();
     }
   }
   const PERFIL_COLS_ANTIGAS = 'nome,is_admin,is_supervisor,is_operador,is_operador_avancado';
-  const PERFIL_COLS_NOVAS = PERFIL_COLS_ANTIGAS + ',is_convidado,jarvis_liberado';
-  const colunaAusente = (err)=> !!err && (err.code === '42703' || err.code === 'PGRST204' || /is_convidado|jarvis_liberado/.test(err.message || ''));
+  const PERFIL_COLS_NOVAS = PERFIL_COLS_ANTIGAS + ',is_convidado,jarvis_liberado,creditos_consulta';
+  const colunaAusente = (err)=> !!err && (err.code === '42703' || err.code === 'PGRST204' || /is_convidado|jarvis_liberado|creditos_consulta/.test(err.message || ''));
   // schemaNovo = false quando o banco ainda não recebeu as colunas de
   // Convidado/Jarvis: o painel segue funcionando como antes (sem convidado
   // e com o Jarvis aberto a quem está logado).
@@ -14981,7 +14985,7 @@ init();
     const { data: { session } } = await window.SB.auth.getSession();
     let isAdmin = false;
     const P = { logado:false, id:null, nome:'', isAdmin:false, isSupervisor:false, isOperador:false,
-                isOperadorAvancado:false, isConvidado:false, jarvisLiberado:false, schemaNovo: window.PERFIL.schemaNovo };
+                isOperadorAvancado:false, isConvidado:false, jarvisLiberado:false, creditosConsulta:false, schemaNovo: window.PERFIL.schemaNovo };
     if(session && session.user){
       document.body.classList.add('is-logged');
       authLoggedOut.style.display = 'none';
@@ -15011,8 +15015,10 @@ init();
       // também vale como convidado (mesma regra de private.is_convidado).
       const isConvidado = lido.schemaNovo ? (perfil ? !!perfil.is_convidado && !(isAdmin || isSupervisor) : true) : false;
       const jarvisLiberado = lido.schemaNovo ? (isAdmin || !!(perfil && perfil.jarvis_liberado)) : true;
+      // só consulta do Crédito entre obras (sem lançar): liberada pelo administrador
+      const creditosConsulta = !!(perfil && perfil.creditos_consulta) && !(isAdmin || isSupervisor);
       Object.assign(P, { logado:true, id:session.user.id, nome, isAdmin, isSupervisor, isOperador, isOperadorAvancado,
-                         isConvidado, jarvisLiberado, schemaNovo: lido.schemaNovo });
+                         isConvidado, jarvisLiberado, creditosConsulta, schemaNovo: lido.schemaNovo });
       document.body.classList.toggle('is-admin', isAdmin);
       document.body.classList.toggle('is-supervisor', isSupervisor);
       document.body.classList.toggle('is-operador', isOperador);
@@ -15034,6 +15040,7 @@ init();
     window.PERFIL = P;
     document.body.classList.toggle('is-convidado', P.isConvidado);
     document.body.classList.toggle('pode-jarvis', P.logado && P.jarvisLiberado);
+    document.body.classList.toggle('ver-creditos', P.logado && !!P.creditosConsulta);
     document.body.classList.toggle('sem-schema-novo', !P.schemaNovo);
     // Quem está logado e parado numa aba que o perfil não alcança (ex.: virou
     // convidado, ou trocou de usuário) volta para a visão geral.
@@ -15139,7 +15146,7 @@ init();
     const novo = window.PERFIL.schemaNovo;
     if(badge) badge.textContent = `${lista.length} usuário(s)`;
     if(!lista.length){
-      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--text-faint);padding:24px;">Nenhum usuário encontrado.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;color:var(--text-faint);padding:24px;">Nenhum usuário encontrado.</td></tr>`;
       return;
     }
     tbody.innerHTML = lista.map(u=>{
@@ -15152,6 +15159,7 @@ init();
         <td><input type="checkbox" class="usuario-operador-avancado" ${u.is_operador_avancado?'checked':''}></td>
         <td class="col-perfil-novo"><input type="checkbox" class="usuario-convidado" ${u.is_convidado?'checked':''} ${ehVoceMesmo?'disabled title="Você não pode se tornar convidado."':''}></td>
         <td class="col-perfil-novo"><input type="checkbox" class="usuario-jarvis" ${(u.jarvis_liberado||u.is_admin)?'checked':''}></td>
+        <td class="col-perfil-novo"><input type="checkbox" class="usuario-creditos" ${(u.creditos_consulta||u.is_admin||u.is_supervisor)?'checked':''}></td>
         <td><button class="primary" data-salvar-usuario="${u.id}">Salvar</button> <span class="usuario-msg" style="font-size:11px;color:var(--bad);margin-left:6px;"></span></td>
       </tr>`;
     }).join('');
@@ -15162,7 +15170,9 @@ init();
     tbody.querySelectorAll('tr[data-usuario-row]').forEach(row=>{
       const papeis = ['.usuario-admin','.usuario-supervisor','.usuario-operador','.usuario-operador-avancado'].map(s=>row.querySelector(s));
       const conv = row.querySelector('.usuario-convidado'), jar = row.querySelector('.usuario-jarvis'), adm = row.querySelector('.usuario-admin');
-      const travarJarvis = ()=>{ if(adm.checked){ jar.checked = true; jar.disabled = true; jar.title = 'Administrador sempre tem acesso ao Jarvis.'; } else { jar.disabled = false; jar.title = ''; } };
+      const cred = row.querySelector('.usuario-creditos'), sup = row.querySelector('.usuario-supervisor');
+      const travarJarvis = ()=>{ if(adm.checked){ jar.checked = true; jar.disabled = true; jar.title = 'Administrador sempre tem acesso ao Jarvis.'; } else { jar.disabled = false; jar.title = ''; }
+        if(adm.checked || sup.checked){ cred.checked = true; cred.disabled = true; cred.title = 'Administrador e supervisor já veem e lançam créditos.'; } else if(cred.disabled){ cred.disabled = false; cred.checked = false; cred.title = ''; } };
       conv.addEventListener('change', ()=>{ if(conv.checked) papeis.forEach(p=>{ if(!p.disabled) p.checked = false; }); travarJarvis(); });
       papeis.forEach(p=>p.addEventListener('change', ()=>{ if(p.checked && !conv.disabled) conv.checked = false; travarJarvis(); }));
       travarJarvis();
@@ -15185,6 +15195,7 @@ init();
           if(novo){
             dados.is_convidado = row.querySelector('.usuario-convidado').checked && !isAdminChk && !isSupervisorChk;
             dados.jarvis_liberado = row.querySelector('.usuario-jarvis').checked || isAdminChk;
+            dados.creditos_consulta = row.querySelector('.usuario-creditos').checked && !isAdminChk && !isSupervisorChk;
           }
           const { error } = await window.SB.from('perfis').update(dados).eq('id', id);
           if(error) throw error;
