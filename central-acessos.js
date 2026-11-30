@@ -32,6 +32,7 @@
     apps:[], perms:[], perfis:[], obras:[], vinculos:[], pessoas:[], uapps:[], uobras:[], log:[],
     projetos:null, filtro:{ texto:'', app:'', situacao:'' }, perfilApp:'suprimentos', perfilSel:null,
     status:{}, // usuario_id → { app_id → status do login }
+    pendentes:{}, // usuario_id → [{ email, criado_em }] logins com e-mail ainda não confirmado
   };
 
   /* ------------------------------------------------------------ dados */
@@ -53,6 +54,7 @@
         ler('acesso_usuario_apps'), ler('acesso_usuario_obras'),
       ]);
       [S.apps, S.perms, S.perfis, S.obras, S.vinculos, S.pessoas, S.uapps, S.uobras] = r;
+      await carregarPendentes();
       S.carregado = true;
     }catch(e){
       console.error('Central de acessos:', e);
@@ -64,6 +66,25 @@
     render();
     if(S.carregado && S.projetos === null) funcao({ acao:'projetos' }).then(r => { S.projetos = r.projetos; S.problemas = r.problemas || {}; render(); }).catch(() => { S.projetos = false; render(); });
   }
+  // logins com e-mail não confirmado (supabase/central_acessos.sql, seção 9)
+  async function carregarPendentes(){
+    const { data, error } = await SB.rpc('acesso_emails_pendentes');
+    S.pendentes = {};
+    if(error) return; // função ainda não criada no banco: segue sem o aviso
+    (data || []).forEach(x => (S.pendentes[x.usuario_id] = S.pendentes[x.usuario_id] || []).push(x));
+  }
+  async function dispensarConfirmacao(id, msg){
+    const p = S.pessoas.find(x => x.id === id); if(!p) return;
+    const emails = (S.pendentes[id] || []).map(x => x.email).join(', ');
+    if(!confirm(`Dispensar a confirmação do e-mail de ${p.nome}?\n\n${emails}\n\nA pessoa passa a entrar direto com a senha que cadastrou, sem clicar no link enviado por e-mail.`)) return;
+    const { data, error } = await SB.rpc('acesso_dispensar_confirmacao', { p_usuario: id });
+    if(error){ const t = 'Não foi possível dispensar a confirmação: ' + (error.message || error); if(msg) msg.textContent = t; else alert(t); return; }
+    delete S.pendentes[id];
+    render();
+    if(msg){ msg.textContent = data ? 'Confirmação dispensada: a pessoa já pode entrar.' : 'O e-mail já estava confirmado.'; const b = modal.querySelector('[data-ca="dispensar"]'); if(b) b.closest('.ca-pendente').remove(); }
+  }
+  const tagPendente = id => S.pendentes[id] ? ' <span class="ca-tag alerta" title="A pessoa se cadastrou e ainda não clicou no link de confirmação enviado por e-mail">e-mail não confirmado</span>' : '';
+
   async function carregarLog(){
     const { data, error } = await SB.from('acesso_log').select('*').order('em', { ascending:false }).limit(300);
     if(!error) S.log = data || [];
@@ -174,6 +195,7 @@
       if(f.situacao === 'ativos' && !p.ativo) return false;
       if(f.situacao === 'inativos' && p.ativo) return false;
       if(f.situacao === 'semlogin' && !uappsDe(p.id).some(x => !x.conta_id)) return false;
+      if(f.situacao === 'naoconfirmado' && !S.pendentes[p.id]) return false;
       return true;
     });
     return `
@@ -185,6 +207,7 @@
           <option value="ativos" ${f.situacao==='ativos'?'selected':''}>Ativas</option>
           <option value="inativos" ${f.situacao==='inativos'?'selected':''}>Desativadas</option>
           <option value="semlogin" ${f.situacao==='semlogin'?'selected':''}>Com aplicação sem login</option>
+          <option value="naoconfirmado" ${f.situacao==='naoconfirmado'?'selected':''}>E-mail não confirmado</option>
         </select>
         <span class="count-badge">${lista.length} pessoa(s)</span>
       </div>
@@ -192,9 +215,9 @@
         <thead><tr><th>Pessoa</th>${S.apps.map(a => `<th>${esc(a.nome)}</th>`).join('')}<th></th></tr></thead>
         <tbody>${lista.length ? lista.map(p => `
           <tr class="${p.ativo?'':'ca-off'}">
-            <td class="txt"><b>${esc(p.nome)}</b>${p.ativo?'':' <span class="ca-tag">desativada</span>'}<small class="ca-obs">${esc(p.email||'sem e-mail')}${p.cargo?' · '+esc(p.cargo):''}</small></td>
+            <td class="txt"><b>${esc(p.nome)}</b>${p.ativo?'':' <span class="ca-tag">desativada</span>'}${tagPendente(p.id)}<small class="ca-obs">${esc(p.email||'sem e-mail')}${p.cargo?' · '+esc(p.cargo):''}</small></td>
             ${S.apps.map(a => `<td>${chipApp(p, a)}</td>`).join('')}
-            <td><button class="btn small" data-ca-editar="${p.id}">Editar</button></td>
+            <td class="ca-nowrap">${S.pendentes[p.id] ? `<button class="btn small" data-ca-dispensar="${p.id}" title="Liberar a entrada sem a pessoa clicar no link de confirmação">Dispensar validação</button> ` : ''}<button class="btn small" data-ca-editar="${p.id}">Editar</button></td>
           </tr>`).join('') : `<tr><td colspan="${S.apps.length+2}" class="ca-vazio">${S.pessoas.length ? 'Ninguém com esses filtros.' : 'Nenhuma pessoa cadastrada ainda. Use “Importar usuários existentes” para trazer quem já usa as aplicações.'}</td></tr>`}
         </tbody></table></div>`;
   }
@@ -318,6 +341,7 @@
           <label>Telefone<input class="ca-in" data-pe="telefone" value="${esc(p.telefone||'')}"></label>
         </div>
         <label>Observação<input class="ca-in" data-pe="observacao" value="${esc(p.observacao||'')}"></label>
+        ${p.id && S.pendentes[p.id] ? `<div class="ca-acoes ca-pendente"><span class="ca-tag alerta">e-mail não confirmado</span><span class="ca-obs">${esc(S.pendentes[p.id].map(x => x.email + ' · cadastro em ' + fmtData(x.criado_em)).join(' — '))}</span><button class="btn small" data-ca="dispensar">Dispensar validação do e-mail</button></div>` : ''}
         <div class="ca-acoes">
           <label class="ca-ck"><input type="checkbox" data-pe="ativo" ${p.ativo?'checked':''}> Pessoa ativa <small class="ca-obs">(desativar tira o acesso em todas as aplicações)</small></label>
           <button class="btn primary small" data-ca="salvar-pessoa">${p.id ? 'Salvar dados' : 'Cadastrar'}</button>
@@ -686,6 +710,7 @@
       });
     });
     root.querySelectorAll('[data-ca-editar]').forEach(b => b.onclick = () => abrirPessoa(b.dataset.caEditar));
+    root.querySelectorAll('[data-ca-dispensar]').forEach(b => b.onclick = () => dispensarConfirmacao(b.dataset.caDispensar));
     root.querySelectorAll('[data-ca-papp]').forEach(b => b.onclick = () => { S.perfilApp = b.dataset.caPapp; S.perfilSel = null; render(); });
     root.querySelectorAll('[data-ca-psel]').forEach(b => b.onclick = () => { S.perfilSel = b.dataset.caPsel === 'novo' ? 'novo' : Number(b.dataset.caPsel); render(); });
     root.querySelectorAll('[data-ca-salvar-obra]').forEach(b => b.onclick = () => salvarObra(b.closest('tr')));
@@ -733,6 +758,8 @@
     const bp = m.querySelector('[data-ca-pessoa]');
     const sp = m.querySelector('[data-ca="salvar-pessoa"]');
     if(sp) sp.onclick = () => salvarPessoa(bp, p);
+    const dc = m.querySelector('[data-ca="dispensar"]');
+    if(dc) dc.onclick = () => dispensarConfirmacao(p.id, m.querySelector('[data-ca-msg]'));
     m.querySelectorAll('[data-ca-app]').forEach(bloco => {
       const a = app(bloco.dataset.caApp);
       const tem = bloco.querySelector('[data-ap="tem"]');
