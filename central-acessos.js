@@ -360,7 +360,8 @@
     const pfs = perfisDoApp(a.id).filter(x => x.ativo || (ua && x.id === ua.perfil_id));
     const sel = ua ? ua.perfil_id : null;
     const obrasSel = new Set(ua ? obrasDe(p.id, a.id) : []);
-    const todas = ua ? ua.todas_obras : false;
+    // Suprimentos: as obras só limitam a consulta de créditos — o padrão é ver todas
+    const todas = ua ? ua.todas_obras : a.id === 'suprimentos';
     const st = (S.status[p.id] || {})[a.id];
     const ligado = projetoLigado(a);
     const loginPh = a.tipo_login === 'login' ? `LOGIN@${a.dominio_login}` : (p.email || 'e-mail de entrada');
@@ -375,10 +376,11 @@
         </div>
         <div class="ca-perms" data-ap-perms>${resumoPerfil(a.id, sel)}</div>
         ${a.usa_obras ? `<div class="ca-obras">
+          ${a.id === 'suprimentos' ? '<p class="ca-obs">No Suprimentos as obras limitam só a consulta do Crédito entre obras (perfil “só consulta”): a pessoa vê os créditos lançados nas obras marcadas e os que têm pedido delas. O resto do painel não muda.</p>' : ''}
           <div class="ca-linha"><label class="ca-ck"><input type="radio" name="ob-${a.id}" data-ap="todas" value="1" ${todas?'checked':''}> Todas as obras</label>
             <label class="ca-ck"><input type="radio" name="ob-${a.id}" data-ap="todas" value="0" ${todas?'':'checked'}> Só as obras marcadas</label>
             <input class="ca-in curto" type="search" data-ap="busca-obra" placeholder="Filtrar obras"></div>
-          <div class="ca-obras-lista" ${todas?'hidden':''}>${S.obras.filter(o => o.ativa || obrasSel.has(o.id)).map(o => `<label class="ca-ck" data-nome="${esc(norm(o.nome))}"><input type="checkbox" data-ap-obra="${o.id}" ${obrasSel.has(o.id)?'checked':''}> ${esc(o.nome)}${vinculo(o.id, a.id) ? '' : ' <span class="ca-tag alerta" title="Esta obra não tem id no '+esc(a.nome)+' (aba Obras): a restrição não chega ao app">sem vínculo</span>'}</label>`).join('') || '<span class="ca-obs">Nenhuma obra cadastrada (aba Obras).</span>'}</div>
+          <div class="ca-obras-lista" ${todas?'hidden':''}>${S.obras.filter(o => o.ativa || obrasSel.has(o.id)).map(o => `<label class="ca-ck" data-nome="${esc(norm(o.nome))}"><input type="checkbox" data-ap-obra="${o.id}" ${obrasSel.has(o.id)?'checked':''}> ${esc(o.nome)}${(vinculo(o.id, a.id) || (a.id === 'suprimentos' && o.codigo)) ? '' : ' <span class="ca-tag alerta" title="Esta obra não tem id no '+esc(a.nome)+' (aba Obras): a restrição não chega ao app">sem vínculo</span>'}</label>`).join('') || '<span class="ca-obs">Nenhuma obra cadastrada (aba Obras).</span>'}</div>
         </div>` : ''}
         <div class="ca-acoes">
           <button class="btn primary small" data-ca="salvar-app">Salvar acesso</button>
