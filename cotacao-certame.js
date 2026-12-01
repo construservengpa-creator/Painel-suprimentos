@@ -73,6 +73,9 @@
        regular / Simples com IBS/CBS por fora: nota = preço × (1 + t)   crédito = preço × t × a
        Simples (IBS/CBS dentro do DAS):        nota = preço             crédito = preço × t × a
        custo líquido = nota − crédito; t = (CBS% + IBS%)/100; a = aproveitamento do crédito no certame.
+       Combustível monofásico (item marcado): o IBS/CBS (ad rem, R$/unidade) já foi recolhido na origem
+       e vem embutido no preço → nota = preço; crédito = m × a (m = IBS+CBS retido por unidade),
+       qualquer que seja o regime do fornecedor (supabase/cotacao_monofasico.sql).
      Sem regime informado: sem crédito (custo = preço). Frete entra pelo valor informado. */
   const REGIMES = {
     regular:          { t: 'Regime regular',              c: 'var(--teal)' },
@@ -83,6 +86,12 @@
   const pct = v => (Number(v) || 0).toLocaleString('pt-BR', { maximumFractionDigits: 4 });
   const aproveitamento = p => (p && p.credito_ibs_cbs_pct != null ? Number(p.credito_ibs_cbs_pct) : 100) / 100;
   function fiscal(preco, resp, regime, aprov){
+    if (resp && resp.monofasico) {
+      const mono = resp.ibs_cbs_mono != null ? Number(resp.ibs_cbs_mono) : 0;
+      const credito = mono * aprov;
+      return { cbs: 0, ibs: 0, t: preco ? mono / preco : 0, trib: mono, nota: preco, credito, liquido: preco - credito,
+               porFora: false, monofasico: true, mono, informado: resp.ibs_cbs_mono != null };
+    }
     const cbs = resp && resp.aliq_cbs != null ? Number(resp.aliq_cbs) : 0;
     const ibs = resp && resp.aliq_ibs != null ? Number(resp.aliq_ibs) : 0;
     const t = regime ? (cbs + ibs) / 100 : 0;
@@ -316,14 +325,14 @@
     });
     // total = custo líquido + frete (é o que decide); totalNota = desembolso na nota
     const totais = conv.map(c => {
-      let sub = 0, trib = 0, nota = 0, credito = 0, liquido = 0, cot = 0;
+      let sub = 0, trib = 0, nota = 0, credito = 0, liquido = 0, cot = 0, mono = 0;
       A.itens.forEach(i => {
         const f = fisc(i.id, c.id); if (!f) return;
         const q = Number(i.quantidade);
-        sub += f.preco * q; trib += f.trib * q; nota += f.nota * q; credito += f.credito * q; liquido += f.liquido * q; cot++;
+        sub += f.preco * q; trib += f.trib * q; nota += f.nota * q; credito += f.credito * q; liquido += f.liquido * q; cot++; if (f.monofasico) mono++;
       });
       const frete = Number(c.frete_total) || 0;
-      return { conv: c, sub, trib, nota, credito, liquido, frete, total: liquido + frete, totalNota: nota + frete, cot,
+      return { conv: c, sub, trib, nota, credito, liquido, frete, mono, total: liquido + frete, totalNota: nota + frete, cot,
                completo: cot === A.itens.length && A.itens.length > 0 };
     });
     const completos = totais.filter(t => t.completo).sort((a, b) => a.total - b.total);
@@ -779,7 +788,7 @@
         <div class="cert-kpi"><div class="k">Economia × maior preço</div><div class="v">R$ ${money(Math.max(totalMaior - totalVenc, 0))}</div></div>
         <div class="cert-kpi"><div class="k">Propostas</div><div class="v">${m.conv.length}</div><div class="d">${semOferta ? `<span style="color:var(--red)">${semOferta} item(ns) sem oferta</span>` : 'todos os itens com oferta'}</div></div>
       </div>
-      ${m.semRegime.length ? `<div class="cert-aviso">${m.semRegime.map(c => h(fornecedorDe(c).nome)).join(', ')} não informou o regime tributário — a proposta entra sem crédito de IBS/CBS (custo = preço). Use “✎ editar” para completar.</div>` : ''}
+      ${m.semRegime.length ? `<div class="cert-aviso">${m.semRegime.map(c => h(fornecedorDe(c).nome)).join(', ')} não informou o regime tributário — a proposta entra sem crédito de IBS/CBS (custo = preço), exceto nos itens de combustível monofásico. Use “✎ editar” para completar.</div>` : ''}
       ${(() => { const d = m.conv.map(c => [c, divergencias(c)]).filter(x => x[1].length);
         return d.length ? `<div class="cert-aviso"><b>⚠ Proposta diferente da ficha cadastral</b> — confira antes de decidir, porque o regime e as alíquotas mudam o crédito de IBS/CBS e o custo líquido:<ul style="margin:6px 0 0;padding-left:18px">${d.map(([c, l]) => `<li><b>${h(fornecedorDe(c).nome)}</b>: ${l.map(h).join('; ')}${podeLancar() && fornecedorDe(c).id ? ` <button class="btn small" data-atficha="${c.id}" title="Grava na ficha cadastral o regime e as alíquotas informados nesta proposta" style="margin-left:6px;padding:2px 8px">↻ Atualizar ficha com a proposta</button>` : ''}</li>`).join('')}</ul></div>` : ''; })()}
       ${crit === 'global' && !m.completos.length ? `<div class="cert-aviso">Critério global: nenhum fornecedor cotou <b>todos</b> os itens. Indique o vencedor manualmente com justificativa, ou mude o critério para “por item”.</div>` : ''}
@@ -796,11 +805,12 @@
             const v = f.preco, q = Number(li.item.quantidade);
             const melhor = li.melhor && Math.abs(f.liquido - li.melhor.v) < 1e-9;
             const ehV = venc && venc.conv === c.id;
-            const dica = [`Preço R$ ${money(v)}`, `CBS ${pct(f.cbs)}% + IBS ${pct(f.ibs)}%`,
-              f.porFora ? `IBS/CBS por fora R$ ${money(f.trib)} → nota R$ ${money(f.nota)}` : `IBS/CBS dentro do preço R$ ${money(f.trib)}`,
+            const dica = [`Preço R$ ${money(v)}`,
+              f.monofasico ? `Monofásico: IBS/CBS de R$ ${money(f.mono)}/un. já recolhido na origem e embutido no preço` : `CBS ${pct(f.cbs)}% + IBS ${pct(f.ibs)}%`,
+              f.monofasico ? '' : f.porFora ? `IBS/CBS por fora R$ ${money(f.trib)} → nota R$ ${money(f.nota)}` : `IBS/CBS dentro do preço R$ ${money(f.trib)}`,
               `crédito R$ ${money(f.credito)}`, `custo líquido R$ ${money(f.liquido)}`, r && r.marca ? 'Marca: ' + r.marca : '', r && r.observacao ? r.observacao : ''].filter(Boolean).join(' · ');
             return `<td class="num ${melhor ? 'melhor' : ''} ${ehV ? 'vence' : ''}" title="${h(dica)}">
-              ${melhor ? '★ ' : ''}R$ ${money(v)}<span class="cert-sub">${f.informado ? `IBS/CBS ${pct(f.cbs + f.ibs)}% · ` : ''}líquido R$ ${money(f.liquido)}</span><span class="cert-sub">total líq. R$ ${money(f.liquido * q)}${r && r.marca ? ' · ' + h(r.marca) : ''}</span>
+              ${melhor ? '★ ' : ''}R$ ${money(v)}<span class="cert-sub">${f.monofasico ? `monofásico${f.informado ? ` R$ ${money(f.mono)}/un.` : ' (sem valor)'} · ` : f.informado ? `IBS/CBS ${pct(f.cbs + f.ibs)}% · ` : ''}líquido R$ ${money(f.liquido)}</span><span class="cert-sub">total líq. R$ ${money(f.liquido * q)}${r && r.marca ? ' · ' + h(r.marca) : ''}</span>
               ${crit === 'item' && decide ? `<label class="radio"><input type="radio" name="cdV${li.item.id}" value="${c.id}" data-item="${li.item.id}" ${ehV ? 'checked' : ''}> vence</label>` : ''}</td>`;
           }).join('')}
           <td class="num">${li.media != null ? 'R$ ' + money(li.media) : '—'}</td>
@@ -808,7 +818,7 @@
       }).join('')}</tbody>
       <tfoot>
         <tr><td></td><td>Subtotal dos itens (preço)</td><td></td>${m.totais.map(t => `<td class="num">R$ ${money(t.sub)}<span class="cert-sub">${t.cot}/${A.itens.length} itens</span></td>`).join('')}<td></td>${crit === 'item' ? '<td></td>' : ''}</tr>
-        <tr><td></td><td>IBS/CBS</td><td></td>${m.totais.map(t => `<td class="num" style="font-weight:400">R$ ${money(t.trib)}<span class="cert-sub">${t.conv.regime_tributario === 'simples' ? 'dentro do preço' : t.conv.regime_tributario ? 'por fora, na nota' : 'não informado'}</span></td>`).join('')}<td></td>${crit === 'item' ? '<td></td>' : ''}</tr>
+        <tr><td></td><td>IBS/CBS</td><td></td>${m.totais.map(t => `<td class="num" style="font-weight:400">R$ ${money(t.trib)}<span class="cert-sub">${t.mono && t.mono === t.cot ? 'monofásico, embutido no preço' : (t.conv.regime_tributario === 'simples' ? 'dentro do preço' : t.conv.regime_tributario ? 'por fora, na nota' : 'não informado') + (t.mono ? ` · ${t.mono} item(ns) monofásico(s)` : '')}</span></td>`).join('')}<td></td>${crit === 'item' ? '<td></td>' : ''}</tr>
         <tr><td></td><td>Frete</td><td></td>${m.totais.map(t => `<td class="num">R$ ${money(t.frete)}</td>`).join('')}<td></td>${crit === 'item' ? '<td></td>' : ''}</tr>
         <tr><td></td><td>Total na nota</td><td></td>${m.totais.map(t => `<td class="num" style="font-weight:400">R$ ${money(t.totalNota)}</td>`).join('')}<td></td>${crit === 'item' ? '<td></td>' : ''}</tr>
         <tr><td></td><td>(−) Crédito de IBS/CBS</td><td></td>${m.totais.map(t => `<td class="num" style="font-weight:400;color:var(--teal)">− R$ ${money(t.credito)}</td>`).join('')}<td></td>${crit === 'item' ? '<td></td>' : ''}</tr>
@@ -817,7 +827,7 @@
         <tr><td></td><td>Pagamento</td><td></td>${m.totais.map(t => `<td class="num" style="font-weight:400">${h(t.conv.condicao_pagamento || '—')}</td>`).join('')}<td></td>${crit === 'item' ? '<td></td>' : ''}</tr>
         <tr><td></td><td>Validade</td><td></td>${m.totais.map(t => `<td class="num" style="font-weight:400">${t.conv.validade_proposta ? new Date(t.conv.validade_proposta + 'T12:00').toLocaleDateString('pt-BR') : '—'}</td>`).join('')}<td></td>${crit === 'item' ? '<td></td>' : ''}</tr>
       </tfoot></table></div>
-      <p class="ctr-note">O vencedor é escolhido pelo <b>custo líquido</b>: preço + IBS/CBS destacado na nota − crédito de IBS/CBS (${pct(m.aprov * 100)}% de aproveitamento). Fornecedor do regime regular soma IBS/CBS por fora e gera crédito integral; no Simples Nacional o IBS/CBS já está no preço e só gera o crédito do percentual informado. O frete entra pelo valor informado.${crit === 'item' ? ' No critério por item o frete de cada fornecedor é somado uma vez ao valor indicado quando ele vence ao menos um item.' : ''}</p>
+      <p class="ctr-note">O vencedor é escolhido pelo <b>custo líquido</b>: preço + IBS/CBS destacado na nota − crédito de IBS/CBS (${pct(m.aprov * 100)}% de aproveitamento). Fornecedor do regime regular soma IBS/CBS por fora e gera crédito integral; no Simples Nacional o IBS/CBS já está no preço e só gera o crédito do percentual informado. Combustível no regime monofásico: o IBS/CBS já foi recolhido na origem e vem embutido no preço; o crédito é o valor retido por unidade informado na proposta. O frete entra pelo valor informado.${crit === 'item' ? ' No critério por item o frete de cada fornecedor é somado uma vez ao valor indicado quando ele vence ao menos um item.' : ''}</p>
       ${decide || p.status === 'concluida' ? `
       <div class="ctr-frm" style="margin-top:12px">
         <label class="full">Justificativa ${naoMenor ? '<b style="color:var(--amber)">(obrigatória: o vencedor indicado não é o menor custo líquido)</b>' : '(opcional)'}
@@ -997,18 +1007,22 @@
     // sem resposta ainda: regime e alíquotas vêm da ficha cadastral do fornecedor
     const regimeAtual = c.regime_tributario || (window.FICHA_FORN ? window.FICHA_FORN.regimeCotacao(f) : null);
     const alqPadrao = (x, k) => x[k] != null ? pct(x[k]) : (!editando && f[k + '_padrao'] != null ? pct(f[k + '_padrao']) : '');
+    // combustível monofásico: sem resposta ainda, marca pelo tratamento da ficha cadastral
+    const ehMono = x => x.item_id != null ? !!x.monofasico : (!editando && f.tratamento_ibs_cbs === 'monofasico');
     const bd = modal(`${editando ? 'Editar resposta' : 'Lançar resposta'} — ${f.nome}`, `
       <p class="ctr-note" style="margin-top:0">${editando
         ? `Corrija o que for preciso. A alteração fica registrada com o seu nome${c.respondido_via === 'link' ? ' (a proposta original veio pelo link do fornecedor)' : ''}.`
         : 'Use quando o fornecedor responder por mensagem de texto, áudio ou e-mail. Deixe em branco o que ele não cotou.'}</p>
       <div class="ctr-frm" style="margin-bottom:10px"><label class="full">Regime tributário do fornecedor (IBS/CBS) <b style="color:var(--red)">*</b><select id="mlRegime">
         <option value="">Selecione…</option>${Object.entries(REGIMES).map(([k, o]) => `<option value="${k}" ${regimeAtual === k ? 'selected' : ''}>${h(o.t)}</option>`).join('')}</select>${!c.regime_tributario && regimeAtual ? '<span class="cert-sub">Preenchido pela ficha cadastral do fornecedor.</span>' : ''}</label></div>
-      <p class="ctr-note" style="margin-top:0">Regime regular / Simples com IBS/CBS por fora: preço <b>sem</b> IBS/CBS e as alíquotas destacadas na nota. Simples Nacional: preço final e o percentual de CBS/IBS que sai na nota para crédito.</p>
-      <div class="table-scroll"><table class="data"><thead><tr><th>Insumo</th><th class="num">Qtd.</th><th>Preço unitário (R$)</th><th>CBS (%)</th><th>IBS (%)</th><th>Marca</th><th>Não fornece</th></tr></thead><tbody>
+      <p class="ctr-note" style="margin-top:0">Regime regular / Simples com IBS/CBS por fora: preço <b>sem</b> IBS/CBS e as alíquotas destacadas na nota. Simples Nacional: preço final e o percentual de CBS/IBS que sai na nota para crédito. Combustível (monofásico): marque “Monof.” e informe o IBS + CBS já recolhido na origem, em R$ por unidade (vem na nota como valor retido anteriormente); o preço é o final, sem IBS/CBS por fora.</p>
+      <div class="table-scroll"><table class="data"><thead><tr><th>Insumo</th><th class="num">Qtd.</th><th>Preço unitário (R$)</th><th>CBS (%)</th><th>IBS (%)</th><th title="Combustível no regime monofásico do IBS/CBS">Monof.</th><th title="IBS + CBS já recolhido na origem, em R$ por unidade do item">IBS+CBS retido (R$/un.)</th><th>Marca</th><th>Não fornece</th></tr></thead><tbody>
       ${A.itens.map(i => { const x = r(i.id); return `<tr><td class="wrap" style="min-width:180px">${h(i.insumo)}<span class="cert-sub">${h(i.unidade || '')}</span></td><td class="num">${num(i.quantidade)}</td>
         <td><input data-v="${i.id}" inputmode="decimal" value="${x.valor_unitario != null ? money(x.valor_unitario) : ''}" style="min-width:110px"></td>
         <td><input data-cbs="${i.id}" inputmode="decimal" value="${alqPadrao(x, 'aliq_cbs')}" placeholder="0,9" style="min-width:64px"></td>
         <td><input data-ibs="${i.id}" inputmode="decimal" value="${alqPadrao(x, 'aliq_ibs')}" placeholder="0,1" style="min-width:64px"></td>
+        <td style="text-align:center"><input type="checkbox" data-mono="${i.id}" ${ehMono(x) ? 'checked' : ''}></td>
+        <td><input data-monov="${i.id}" inputmode="decimal" value="${x.ibs_cbs_mono != null ? String(x.ibs_cbs_mono).replace('.', ',') : ''}" placeholder="ex.: 1,20" style="min-width:80px"></td>
         <td><input data-m="${i.id}" value="${h(x.marca || '')}" style="min-width:100px"></td>
         <td style="text-align:center"><input type="checkbox" data-nd="${i.id}" ${x.disponivel === false ? 'checked' : ''}></td></tr>`; }).join('')}
       </tbody></table></div>
@@ -1024,12 +1038,17 @@
         const linhas = A.itens.map(i => {
           const nd = $(`[data-nd="${i.id}"]`, bd).checked;
           const v = parseNum($(`[data-v="${i.id}"]`, bd).value);
+          const mono = !nd && $(`[data-mono="${i.id}"]`, bd).checked;
           const cbs = parseNum($(`[data-cbs="${i.id}"]`, bd).value), ibs = parseNum($(`[data-ibs="${i.id}"]`, bd).value);
-          return { convite_id: c.id, item_id: i.id, valor_unitario: nd ? null : v, aliq_cbs: nd ? null : cbs, aliq_ibs: nd ? null : ibs,
+          const monoV = parseNum($(`[data-monov="${i.id}"]`, bd).value);
+          return { convite_id: c.id, item_id: i.id, valor_unitario: nd ? null : v, aliq_cbs: nd || mono ? null : cbs, aliq_ibs: nd || mono ? null : ibs,
+                   monofasico: mono, ibs_cbs_mono: mono ? monoV : null,
                    marca: $(`[data-m="${i.id}"]`, bd).value.trim() || null, disponivel: !nd, atualizado_em: new Date().toISOString() };
         }).filter(l => l.valor_unitario != null || !l.disponivel);
         if (linhas.some(l => l.valor_unitario != null && l.valor_unitario < 0)) return alert('Preço não pode ser negativo.');
         if (linhas.some(l => [l.aliq_cbs, l.aliq_ibs].some(a => a != null && (a < 0 || a > 100)))) return alert('As alíquotas de CBS e IBS devem ficar entre 0 e 100%.');
+        if (linhas.some(l => l.ibs_cbs_mono != null && (isNaN(l.ibs_cbs_mono) || l.ibs_cbs_mono < 0))) return alert('O IBS + CBS monofásico deve ser um valor em R$ maior ou igual a zero.');
+        if (linhas.some(l => l.monofasico && l.ibs_cbs_mono == null) && !confirm('Há item monofásico sem o valor de IBS + CBS retido: ele entra sem crédito (custo = preço). Salvar assim?')) return;
         const regime = $('#mlRegime', bd).value;
         if (!regime) { $('#mlRegime', bd).style.borderColor = 'var(--red)'; return alert('Informe o regime tributário do fornecedor (IBS/CBS).'); }
         if (!linhas.some(l => l.valor_unitario != null)) return alert('Informe o preço de pelo menos um item.');
@@ -1058,6 +1077,10 @@
         fecharModal(); toast(editando ? 'Resposta corrigida.' : 'Resposta lançada.'); abrir(A.p.id);
       } }
     ]);
+    // monofásico: troca as alíquotas percentuais pelo valor retido em R$/unidade
+    const togMono = id => { const on = $(`[data-mono="${id}"]`, bd).checked;
+      $(`[data-cbs="${id}"]`, bd).disabled = on; $(`[data-ibs="${id}"]`, bd).disabled = on; $(`[data-monov="${id}"]`, bd).disabled = !on; };
+    A.itens.forEach(i => { togMono(i.id); $(`[data-mono="${i.id}"]`, bd).addEventListener('change', () => togMono(i.id)); });
     return bd;
   }
 
@@ -1252,7 +1275,7 @@
     if (!w) return alert('Libere as janelas pop-up para imprimir.');
     const linhas = m.itens.map((li, n) => `<tr><td>${n + 1}</td><td>${h(li.item.insumo)}${li.item.detalhe ? '<br><small>' + h(li.item.detalhe) + '</small>' : ''}</td><td class="n">${num(li.item.quantidade)} ${h(li.item.unidade || '')}</td>
       ${m.conv.map(c => { const f = m.fisc(li.item.id, c.id); const ehV = res[li.item.id] && res[li.item.id].conv === c.id;
-        return `<td class="n ${f && li.melhor && Math.abs(f.liquido - li.melhor.v) < 1e-9 ? 'm' : ''} ${ehV ? 'v' : ''}">${!f ? '—' : money(f.preco) + '<br><small>IBS/CBS ' + pct(f.cbs + f.ibs) + '% · líq. ' + money(f.liquido) + '<br>total líq. ' + money(f.liquido * Number(li.item.quantidade)) + '</small>'}</td>`; }).join('')}
+        return `<td class="n ${f && li.melhor && Math.abs(f.liquido - li.melhor.v) < 1e-9 ? 'm' : ''} ${ehV ? 'v' : ''}">${!f ? '—' : money(f.preco) + '<br><small>' + (f.monofasico ? 'monofásico R$ ' + money(f.mono) + '/un.' : 'IBS/CBS ' + pct(f.cbs + f.ibs) + '%') + ' · líq. ' + money(f.liquido) + '<br>total líq. ' + money(f.liquido * Number(li.item.quantidade)) + '</small>'}</td>`; }).join('')}
       <td>${res[li.item.id] ? h(fornecedorDe(m.conv.find(c => c.id === res[li.item.id].conv)).nome) : '—'}</td></tr>`).join('');
     const rodape = (rot, fn) => `<tr class="t"><td></td><td>${rot}</td><td></td>${m.totais.map(fn).join('')}<td></td></tr>`;
     const totalV = Object.entries(res).reduce((s, [iid, r]) => s + r.c * Number(A.itens.find(i => i.id === Number(iid)).quantidade), 0);
@@ -1275,9 +1298,9 @@
   function exportarCsv(m){
     const A = S.atual, nomes = m.conv.map(c => fornecedorDe(c).nome), res = resultado(m);
     const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-    const linhas = [['Item', 'Insumo', 'Unidade', 'Quantidade', ...nomes.flatMap(n => [n + ' — preço', n + ' — IBS+CBS %', n + ' — custo líquido']), 'Vencedor'].map(q).join(';')];
+    const linhas = [['Item', 'Insumo', 'Unidade', 'Quantidade', ...nomes.flatMap(n => [n + ' — preço', n + ' — IBS+CBS', n + ' — custo líquido']), 'Vencedor'].map(q).join(';')];
     m.itens.forEach((li, n) => linhas.push([n + 1, li.item.insumo, li.item.unidade, num(li.item.quantidade),
-      ...m.conv.flatMap(c => { const f = m.fisc(li.item.id, c.id); return f ? [money(f.preco), pct(f.cbs + f.ibs), money(f.liquido)] : ['', '', '']; }),
+      ...m.conv.flatMap(c => { const f = m.fisc(li.item.id, c.id); return f ? [money(f.preco), f.monofasico ? 'monofásico R$ ' + money(f.mono) + '/un.' : pct(f.cbs + f.ibs) + '%', money(f.liquido)] : ['', '', '']; }),
       res[li.item.id] ? fornecedorDe(m.conv.find(c => c.id === res[li.item.id].conv)).nome : ''].map(q).join(';')));
     linhas.push(['', 'Total na nota', '', '', ...m.totais.flatMap(t => [money(t.totalNota), '', '']), ''].map(q).join(';'));
     linhas.push(['', 'Custo líquido da proposta', '', '', ...m.totais.flatMap(t => ['', '', money(t.total)]), ''].map(q).join(';'));
