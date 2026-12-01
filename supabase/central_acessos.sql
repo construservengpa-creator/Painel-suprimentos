@@ -208,12 +208,14 @@ grant execute on function public.acesso_pode(text, text) to authenticated;
 -- ---------------------------------------------------------------------
 -- 5. Sincronização com o cadastro próprio das aplicações deste projeto
 -- ---------------------------------------------------------------------
+-- obras da consulta de créditos no Painel (null = todas; ver creditos_consulta_obras.sql)
+alter table public.perfis add column if not exists creditos_obras text[];
 create or replace function private.acesso_revogar(p_app text, p_conta uuid) returns void
 language plpgsql security definer set search_path = public as $$
 begin
   if p_app = 'suprimentos' then
     update public.perfis set is_admin = false, is_supervisor = false, is_operador = false, is_operador_avancado = false,
-      is_convidado = true, jarvis_liberado = false, creditos_consulta = false where id = p_conta;
+      is_convidado = true, jarvis_liberado = false, creditos_consulta = false, creditos_obras = null where id = p_conta;
   elsif p_app = 'validador-email' then
     delete from public.validador_email_acesso where user_id = p_conta;
   elsif p_app = 'refeicoes' and to_regclass('medicoes.usuarios') is not null then
@@ -228,6 +230,7 @@ language plpgsql security definer set search_path = public as $$
 declare
   ua record; u record; ef jsonb; perms text[]; ok boolean;
   v_admin boolean; v_sup boolean; v_opav boolean; v_op boolean; v_conv boolean; v_jarvis boolean; v_cred boolean;
+  v_cred_obras text[];
   refs jsonb; d jsonb;
 begin
   if coalesce(current_setting('central.importando', true), '') = '1' then return 'importando'; end if;
@@ -248,11 +251,17 @@ begin
     v_conv   := not (v_admin or v_sup or v_opav or v_op);
     v_jarvis := v_admin or 'painel.jarvis' = any(perms);
     v_cred   := not (v_admin or v_sup) and 'painel.creditos.consulta' = any(perms);
-    insert into public.perfis as p (id, nome, is_admin, is_supervisor, is_operador, is_operador_avancado, is_convidado, jarvis_liberado, creditos_consulta)
-    values (ua.conta_id, u.nome, v_admin, v_sup, v_op, v_opav, v_conv, v_jarvis, v_cred)
+    -- obras da consulta de créditos: código da obra (ou o vínculo no Suprimentos); null = todas
+    v_cred_obras := case when ua.todas_obras then null else
+      array(select distinct coalesce(nullif(btrim(o->>'ref'), ''), nullif(btrim(o->>'codigo'), ''))
+              from jsonb_array_elements(ef->'obras') o
+             where coalesce(nullif(btrim(o->>'ref'), ''), nullif(btrim(o->>'codigo'), '')) is not null) end;
+    insert into public.perfis as p (id, nome, is_admin, is_supervisor, is_operador, is_operador_avancado, is_convidado, jarvis_liberado, creditos_consulta, creditos_obras)
+    values (ua.conta_id, u.nome, v_admin, v_sup, v_op, v_opav, v_conv, v_jarvis, v_cred, v_cred_obras)
     on conflict (id) do update set nome = excluded.nome, is_admin = excluded.is_admin, is_supervisor = excluded.is_supervisor,
       is_operador = excluded.is_operador, is_operador_avancado = excluded.is_operador_avancado,
-      is_convidado = excluded.is_convidado, jarvis_liberado = excluded.jarvis_liberado, creditos_consulta = excluded.creditos_consulta;
+      is_convidado = excluded.is_convidado, jarvis_liberado = excluded.jarvis_liberado, creditos_consulta = excluded.creditos_consulta,
+      creditos_obras = excluded.creditos_obras;
     return 'ok';
 
   elsif p_app = 'validador-email' then
@@ -441,7 +450,7 @@ create trigger acesso_usuarios_depois after insert or update on public.acesso_us
 -- 6. Aplicações, permissões e perfis iniciais
 -- ---------------------------------------------------------------------
 insert into public.acesso_aplicacoes (id, nome, descricao, url, projeto, tipo_login, dominio_login, usa_obras, sincroniza, ordem) values
-  ('suprimentos',     'Suprimentos',   'Painel de Compras · Sienge', 'https://construservengpa-creator.github.io/Painel-suprimentos/index.html', 'painel', 'email', null, false, 'banco', 1),
+  ('suprimentos',     'Suprimentos',   'Painel de Compras · Sienge', 'https://construservengpa-creator.github.io/Painel-suprimentos/index.html', 'painel', 'email', null, true,  'banco', 1),
   ('notas',           'Notas',         'Notas Fiscais · Sede RAF',  'https://construservengpa-creator.github.io/ControleNotasFiscais/',         'notas',  'email', null, true,  'funcao', 2),
   ('estoque',         'Estoque',       'Controle de Estoque por Obra', 'https://construservengpa-creator.github.io/almoxarifado/',            'estoque','email', null, true,  'funcao', 3),
   ('refeicoes',       'CAP-Refeições', 'Medição de Refeições · BM', 'https://construservengpa-creator.github.io/Painel-suprimentos/medicoes/', 'painel', 'login', 'rafinfraestrutura.com.br', true, 'banco', 4),
@@ -459,7 +468,7 @@ insert into public.acesso_permissoes (app_id, codigo, nome, grupo, ordem) values
   ('suprimentos','painel.contratos','Contratos: lista, agenda, aditivos e medições (sem isto a pessoa é Convidado)','Operação',5),
   ('suprimentos','painel.cap','Controle de CAP — lançar entregas e devoluções (Operador avançado)','Operação',6),
   ('suprimentos','painel.creditos','Crédito entre obras, CAP e Financeiro (Supervisor)','Gestão',7),
-  ('suprimentos','painel.creditos.consulta','Crédito entre obras — só consulta (ver, sem lançar nem editar)','Consulta',11),
+  ('suprimentos','painel.creditos.consulta','Crédito entre obras — só consulta (ver, sem lançar nem editar; só das obras liberadas, se não for "todas as obras")','Consulta',11),
   ('suprimentos','painel.jarvis','Jarvis (assistente)','Gestão',8),
   ('suprimentos','painel.importar','Importar e publicar o relatório do Sienge (Administrador)','Administração',9),
   ('suprimentos','painel.usuarios','Gerir usuários e a Central de acessos (Administrador)','Administração',10),

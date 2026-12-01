@@ -4424,6 +4424,7 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
       Resumo dos dois controles agrupados aqui: <b>Crédito entre Obras</b> (créditos lançados entre empresas/obras e seu abatimento por pedidos) e <b>CAP</b> (saldo de cimento asfáltico por pedido de compra, entregas, devoluções e estoque).
     </div>
 
+    <div class="credito-obras-aviso no-print" hidden style="border:1px solid var(--line);border-left:3px solid var(--gold,var(--yellow));border-radius:8px;padding:10px 14px;font-size:12.5px;line-height:1.5;margin:0 0 14px;"></div>
     <div class="gestor-credito-only ver-creditos-only creditos-dash-card">
       <div class="creditos-dash-card-head">
         <span class="creditos-dash-card-icon">💳</span>
@@ -4450,6 +4451,7 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
 
   <!-- ===================== CONTROLE DE CRÉDITO · CRÉDITO ENTRE OBRAS ===================== -->
   <section class="tab-panel" id="tab-creditos">
+    <div class="credito-obras-aviso no-print" hidden style="border:1px solid var(--line);border-left:3px solid var(--gold,var(--yellow));border-radius:8px;padding:10px 14px;font-size:12.5px;line-height:1.5;margin:0 0 14px;"></div>
     <div class="credito-tabs no-print" role="tablist">
       <button class="credito-tab-btn active" data-ctab="lista" role="tab">Créditos</button>
       <button class="credito-tab-btn gestor-credito-only" data-ctab="lancar" role="tab">Lançar Crédito</button>
@@ -15137,8 +15139,17 @@ init();
       const jarvisLiberado = lido.schemaNovo ? (isAdmin || !!(perfil && perfil.jarvis_liberado)) : true;
       // só consulta do Crédito entre obras (sem lançar): liberada pelo administrador
       const creditosConsulta = !!(perfil && perfil.creditos_consulta) && !(isAdmin || isSupervisor);
+      // obras liberadas na consulta de créditos (null = todas). Leitura à parte:
+      // sem a coluna (supabase/creditos_consulta_obras.sql) segue como todas.
+      let creditosObras = null;
+      if(creditosConsulta){
+        try{
+          const r = await window.SB.from('perfis').select('creditos_obras').eq('id', session.user.id).maybeSingle();
+          if(!r.error && r.data && Array.isArray(r.data.creditos_obras)) creditosObras = r.data.creditos_obras;
+        }catch(e){ /* coluna ausente: todas */ }
+      }
       Object.assign(P, { logado:true, id:session.user.id, nome, isAdmin, isSupervisor, isOperador, isOperadorAvancado,
-                         isConvidado, jarvisLiberado, creditosConsulta, schemaNovo: lido.schemaNovo });
+                         isConvidado, jarvisLiberado, creditosConsulta, creditosObras, schemaNovo: lido.schemaNovo });
       document.body.classList.toggle('is-admin', isAdmin);
       document.body.classList.toggle('is-supervisor', isSupervisor);
       document.body.classList.toggle('is-operador', isOperador);
@@ -15161,6 +15172,14 @@ init();
     document.body.classList.toggle('is-convidado', P.isConvidado);
     document.body.classList.toggle('pode-jarvis', P.logado && P.jarvisLiberado);
     document.body.classList.toggle('ver-creditos', P.logado && !!P.creditosConsulta);
+    // consulta de créditos restrita a obras: o banco já filtra; aqui só avisa
+    const obrasCred = (P.logado && P.creditosConsulta && Array.isArray(P.creditosObras)) ? P.creditosObras : null;
+    document.querySelectorAll('.credito-obras-aviso').forEach(el=>{
+      el.hidden = !obrasCred;
+      el.textContent = !obrasCred ? '' : (obrasCred.length
+        ? `Você vê só os créditos das obras liberadas para você (${obrasCred.join(', ')}): os lançados nessas obras e os que têm pedido delas.`
+        : 'Nenhuma obra liberada para você na consulta de créditos. Peça ao administrador para liberar as obras na Central de acessos.');
+    });
     document.body.classList.toggle('sem-schema-novo', !P.schemaNovo);
     // Quem está logado e parado numa aba que o perfil não alcança (ex.: virou
     // convidado, ou trocou de usuário) volta para a visão geral.
@@ -23140,7 +23159,7 @@ window.CPA={show:render,dash:renderDash,refresh:()=>{render();renderDash()}};   
 </script>
 <script src="fornecedor-ficha.js"></script>
 <script src="cotacao-certame.js?v=20261130"></script>
-<script src="central-acessos.js?v=6"></script>
+<script src="central-acessos.js?v=7"></script>
 <script>
   // Solicitações → Cotação: leva as linhas filtradas para um novo certame
   document.getElementById('btnCotarSolic').addEventListener('click', function(){
