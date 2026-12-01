@@ -3398,6 +3398,9 @@ table.data th.sortable:hover{ color:var(--text); }
 .page-crumb .pc-sep{ opacity:.6; }
 .page-crumb .pc-sep .ui-ico{ width:13px; height:13px; vertical-align:-2px; }
 .page-crumb .pc-atual{ color:var(--text); font-weight:600; }
+.page-crumb .pc-link{ background:none; border:0; padding:0; font:inherit; color:var(--text-dim); cursor:pointer; border-radius:4px; }
+.page-crumb .pc-link:hover{ color:var(--text); text-decoration:underline; text-underline-offset:2px; }
+.page-crumb .pc-link:focus-visible{ outline:2px solid var(--yellow); outline-offset:2px; }
 
 /* ---- barras de rolagem discretas ---- */
 *{ scrollbar-width:thin; scrollbar-color:var(--line) transparent; }
@@ -22999,16 +23002,25 @@ window.CPA={show:render,dash:renderDash,refresh:()=>{render();renderDash()}};   
     if(!btn){ crumb.innerHTML = ''; return; }
     const grupo = btn.closest('.nav-group');
     const gBtn = grupo && grupo.querySelector('.nav-group-btn');
-    const partes = [];
-    if(gBtn && gBtn !== btn) partes.push(rotulo(gBtn));
-    partes.push(gBtn === btn && grupo.querySelector('.nav-submenu') ? rotulo(btn) + ' — visão geral' : rotulo(btn));
+    const partes = [];   // { t: texto, alvo: botão do menu a acionar ao clicar (seções pai) }
+    if(gBtn && gBtn !== btn) partes.push({ t: rotulo(gBtn), alvo: gBtn });
+    partes.push({ t: gBtn === btn && grupo.querySelector('.nav-submenu') ? rotulo(btn) + ' — visão geral' : rotulo(btn) });
     crumb.innerHTML = '';
-    partes.forEach((t,i)=>{
+    partes.forEach((p,i)=>{
       if(i){ const s = document.createElement('span'); s.className = 'pc-sep'; s.appendChild(svg('chevron')); crumb.appendChild(s); }
-      const e = document.createElement('span'); e.className = i === partes.length-1 ? 'pc-atual' : 'pc-sec'; e.textContent = t;
+      let e;
+      if(p.alvo && i < partes.length-1){
+        // seção pai clicável: volta para a tela inicial da seção (ex.: Suprimentos)
+        e = document.createElement('button'); e.type = 'button'; e.className = 'pc-sec pc-link';
+        e.title = 'Voltar para ' + p.t;
+        e.addEventListener('click', ev=>{ ev.stopPropagation(); p.alvo.click(); if(p.alvo.closest('.nav-group')) p.alvo.closest('.nav-group').classList.remove('open'); setTimeout(atualizarTrilha, 0); });
+      } else {
+        e = document.createElement('span'); e.className = i === partes.length-1 ? 'pc-atual' : 'pc-sec';
+      }
+      e.textContent = p.t;
       crumb.appendChild(e);
     });
-    document.title = partes[partes.length-1] + ' · ' + BASE;
+    document.title = partes[partes.length-1].t + ' · ' + BASE;
   }
   document.addEventListener('click', e=>{ if(e.target.closest('nav.tabs .tab-btn')) setTimeout(atualizarTrilha, 0); });
   // trocas de aba feitas por código (atalhos, voltar ao início) também atualizam
