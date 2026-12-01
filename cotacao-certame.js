@@ -767,7 +767,7 @@
       </div>
       ${m.semRegime.length ? `<div class="cert-aviso">${m.semRegime.map(c => h(fornecedorDe(c).nome)).join(', ')} não informou o regime tributário — a proposta entra sem crédito de IBS/CBS (custo = preço). Use “✎ editar” para completar.</div>` : ''}
       ${(() => { const d = m.conv.map(c => [c, divergencias(c)]).filter(x => x[1].length);
-        return d.length ? `<div class="cert-aviso"><b>⚠ Proposta diferente da ficha cadastral</b> — confira antes de decidir, porque o regime e as alíquotas mudam o crédito de IBS/CBS e o custo líquido:<ul style="margin:6px 0 0;padding-left:18px">${d.map(([c, l]) => `<li><b>${h(fornecedorDe(c).nome)}</b>: ${l.map(h).join('; ')}</li>`).join('')}</ul></div>` : ''; })()}
+        return d.length ? `<div class="cert-aviso"><b>⚠ Proposta diferente da ficha cadastral</b> — confira antes de decidir, porque o regime e as alíquotas mudam o crédito de IBS/CBS e o custo líquido:<ul style="margin:6px 0 0;padding-left:18px">${d.map(([c, l]) => `<li><b>${h(fornecedorDe(c).nome)}</b>: ${l.map(h).join('; ')}${podeLancar() && fornecedorDe(c).id ? ` <button class="btn small" data-atficha="${c.id}" title="Grava na ficha cadastral o regime e as alíquotas informados nesta proposta" style="margin-left:6px;padding:2px 8px">↻ Atualizar ficha com a proposta</button>` : ''}</li>`).join('')}</ul></div>` : ''; })()}
       ${crit === 'global' && !m.completos.length ? `<div class="cert-aviso">Critério global: nenhum fornecedor cotou <b>todos</b> os itens. Indique o vencedor manualmente com justificativa, ou mude o critério para “por item”.</div>` : ''}
       <div class="table-scroll"><table class="data cert-mapa"><thead><tr><th>#</th><th>Insumo</th><th class="num">Qtd.</th>
         ${m.conv.map(c => `<th class="forn">${h(fornecedorDe(c).nome)}<span class="cert-sub">${h((REGIMES[c.regime_tributario] || SEM_REGIME).t)}</span>${seloDiv(c)}${decide ? `<br><button class="btn small ghost" data-editmapa="${c.id}" title="Editar a resposta deste fornecedor" style="padding:2px 8px;margin-top:4px">✎ editar</button>` : ''}${crit === 'global' && decide ? `<br><label class="radio"><input type="radio" name="cdVG" value="${c.id}" ${vg === c.id ? 'checked' : ''}> vencedor</label>` : ''}</th>`).join('')}
@@ -829,6 +829,48 @@
     const ba = $('#cdAvisarVenc', el); if (ba) ba.addEventListener('click', () => avisarVencedores(m));
     const br = $('#cdRegCrit', el); if (br) br.addEventListener('click', () => registrarCriticos(m));
     $$('[data-editmapa]', el).forEach(b => b.addEventListener('click', () => lancarManual(A.convites.find(c => c.id === Number(b.dataset.editmapa)))));
+    $$('[data-atficha]', el).forEach(b => b.addEventListener('click', () => atualizarFichaComProposta(A.convites.find(c => c.id === Number(b.dataset.atficha)), b)));
+  }
+
+  /* grava na ficha cadastral do fornecedor o regime e as alíquotas usuais de CBS/IBS informados na proposta.
+     Alíquota: a que mais aparece nos itens cotados (quando há valores diferentes, avisa antes). */
+  async function atualizarFichaComProposta(c, btn){
+    const f = fornecedorDe(c);
+    if (!c || !f.id) return;
+    const resp = S.atual.respostas.filter(r => r.convite_id === c.id && r.disponivel !== false && r.valor_unitario != null);
+    const moda = k => {
+      const cont = new Map();
+      resp.forEach(r => { if (r[k] != null) { const v = Number(r[k]); cont.set(v, (cont.get(v) || 0) + 1); } });
+      if (!cont.size) return null;
+      const ord = [...cont.entries()].sort((a, b) => b[1] - a[1]);
+      return { v: ord[0][0], varios: cont.size > 1 };
+    };
+    const nomeReg = r => r === 'nao_contribuinte' ? 'Não contribuinte de IBS/CBS' : r ? (REGIMES[r] || { t: r }).t : '(em branco)';
+    const upd = {}, linhas = [];
+    if (c.regime_tributario && c.regime_tributario !== f.regime_ibs_cbs) {
+      upd.regime_ibs_cbs = c.regime_tributario;
+      if (c.regime_tributario !== 'simples_por_fora') upd.opcao_regular_periodo = null;
+      linhas.push(`• Enquadramento no IBS/CBS: ${nomeReg(f.regime_ibs_cbs)} → ${nomeReg(c.regime_tributario)}`);
+    }
+    [['aliq_cbs', 'CBS'], ['aliq_ibs', 'IBS']].forEach(([k, nome]) => {
+      const m = moda(k);
+      if (!m || (f[k + '_padrao'] != null && Math.abs(Number(f[k + '_padrao']) - m.v) <= 0.0001)) return;
+      upd[k + '_padrao'] = m.v;
+      linhas.push(`• Alíquota de ${nome} usual: ${f[k + '_padrao'] != null ? pct(f[k + '_padrao']) + '%' : '(em branco)'} → ${pct(m.v)}%` +
+        (m.varios ? ` (a proposta tem valores diferentes entre os itens; usa o mais frequente)` : ''));
+    });
+    if (!linhas.length) { alert('A ficha cadastral já está igual a esta proposta.'); return; }
+    if (!confirm(`Atualizar a ficha cadastral de ${f.nome} com os dados desta proposta?\n\n${linhas.join('\n')}\n\nOs demais campos da ficha não mudam.`)) return;
+    const P = window.PERFIL || {};
+    Object.assign(upd, { ficha_atualizada_em: new Date().toISOString(), ficha_atualizada_via: 'painel', ficha_atualizada_por_nome: P.nome || null });
+    if (btn) { btn.disabled = true; btn.textContent = 'Gravando…'; }
+    try {
+      const { error } = await SB().from('cotacao_fornecedores').update(upd).eq('id', f.id);
+      if (error) throw error;
+      Object.assign(f, upd);
+      toast(`Ficha cadastral de ${f.nome} atualizada com a proposta.`);
+      render();
+    } catch (e) { erro(e, 'Não foi possível atualizar a ficha cadastral.'); if (btn) { btn.disabled = false; btn.textContent = '↻ Atualizar ficha com a proposta'; } }
   }
 
   function ligarDetalhe(){
