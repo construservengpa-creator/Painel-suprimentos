@@ -151,6 +151,7 @@
   #tab-certames .ctr-card.recolhido>header{padding-bottom:14px}
   #tab-certames .ctr-card.recolhido>header::after{transform:rotate(-45deg)}
   #tab-certames .ctr-card.recolhido>:not(header){display:none !important}
+  #tab-certames .cert-div{display:block;font-size:11.5px;font-weight:600;color:var(--amber);cursor:help;margin-top:2px}
   #tab-certames .cert-dono{font-size:12.5px;color:var(--text-dim);border:1px dashed var(--line);border-radius:8px;padding:8px 12px;margin-bottom:12px}
   #tab-certames .cert-av-form{display:grid;grid-template-columns:minmax(200px,2fr) minmax(160px,1.5fr) 90px 110px minmax(140px,1fr) auto;gap:8px;align-items:end;margin-bottom:12px}
   #tab-certames .cert-av-form label{display:flex;flex-direction:column;gap:4px;font-size:11.5px;color:var(--text-dim)}
@@ -249,6 +250,29 @@
     if (S.atual.p.vencedor_convite_id) S.escolha.global = S.atual.p.vencedor_convite_id;
   }
   const fornecedorDe = conv => S.fornecedores.find(f => f.id === conv.fornecedor_id) || { nome: '(fornecedor removido)', telefone: '' };
+  /* divergência entre a proposta e a ficha cadastral do fornecedor (regime e alíquotas usuais de CBS/IBS).
+     Só compara o que os dois lados informaram; ficha em branco não gera alerta. */
+  function divergencias(c){
+    const out = [];
+    if (!c || c.status !== 'respondido') return out;
+    const f = fornecedorDe(c), A = S.atual;
+    const regFicha = f.regime_ibs_cbs;
+    if (regFicha && c.regime_tributario && regFicha !== c.regime_tributario) {
+      const nomeFicha = regFicha === 'nao_contribuinte' ? 'Não contribuinte de IBS/CBS' : (REGIMES[regFicha] || { t: regFicha }).t;
+      out.push(`Regime: proposta “${(REGIMES[c.regime_tributario] || SEM_REGIME).t}” × ficha “${nomeFicha}”`);
+    }
+    const resp = (A && A.respostas || []).filter(r => r.convite_id === c.id && r.disponivel !== false && r.valor_unitario != null);
+    [['aliq_cbs', 'CBS'], ['aliq_ibs', 'IBS']].forEach(([k, nome]) => {
+      const ref = f[k + '_padrao'];
+      if (ref == null) return;
+      const dif = resp.filter(r => r[k] != null && Math.abs(Number(r[k]) - Number(ref)) > 0.0001);
+      if (!dif.length) return;
+      const vals = [...new Set(dif.map(r => pct(r[k]) + '%'))].slice(0, 3).join(', ');
+      out.push(`${nome}: proposta ${vals} em ${dif.length} item(ns) × ficha ${pct(ref)}%`);
+    });
+    return out;
+  }
+  const seloDiv = c => { const d = divergencias(c); return d.length ? `<span class="cert-div" title="${h(d.join('\n'))}">⚠ difere da ficha cadastral</span>` : ''; };
 
   /* ---------------- mapa comparativo (cálculo) ---------------- */
   function calcularMapa(){
@@ -693,7 +717,7 @@
             <tbody>${A.convites.length ? A.convites.map(c => {
               const f = fornecedorDe(c), t = m && m.totais.find(x => x.conv.id === c.id);
               return `<tr><td class="wrap" style="min-width:160px">${h(f.nome)}${c.observacao ? `<span class="cert-sub">“${h(c.observacao)}”</span>` : ''}</td><td>${h(fmtFone(f.telefone))}</td>
-                <td>${pill(ST_CONV[c.status])}${c.status === 'respondido' ? `<span class="cert-sub">${h((REGIMES[c.regime_tributario] || SEM_REGIME).t)}</span>` : ''}${c.respondido_via === 'manual' ? '<span class="cert-sub">lançado pelo comprador</span>' : ''}${c.editado_em ? `<span class="cert-sub" title="Última correção feita no painel">✎ editado por ${h(c.editado_por_nome || 'comprador')} em ${fmtDataHora(c.editado_em)}</span>` : ''}</td>
+                <td>${pill(ST_CONV[c.status])}${c.status === 'respondido' ? `<span class="cert-sub">${h((REGIMES[c.regime_tributario] || SEM_REGIME).t)}</span>${seloDiv(c)}` : ''}${c.respondido_via === 'manual' ? '<span class="cert-sub">lançado pelo comprador</span>' : ''}${c.editado_em ? `<span class="cert-sub" title="Última correção feita no painel">✎ editado por ${h(c.editado_por_nome || 'comprador')} em ${fmtDataHora(c.editado_em)}</span>` : ''}</td>
                 <td>${fmtDataHora(c.enviado_em)}</td><td>${fmtDataHora(c.respondido_em)}</td>
                 <td class="num">${t && t.cot ? 'R$ ' + money(t.totalNota) + `<span class="cert-sub">líquido R$ ${money(t.total)} · ${t.cot}/${A.itens.length} itens</span>` : '—'}</td>
                 <td><div class="cert-acoes">
@@ -742,9 +766,11 @@
         <div class="cert-kpi"><div class="k">Propostas</div><div class="v">${m.conv.length}</div><div class="d">${semOferta ? `<span style="color:var(--red)">${semOferta} item(ns) sem oferta</span>` : 'todos os itens com oferta'}</div></div>
       </div>
       ${m.semRegime.length ? `<div class="cert-aviso">${m.semRegime.map(c => h(fornecedorDe(c).nome)).join(', ')} não informou o regime tributário — a proposta entra sem crédito de IBS/CBS (custo = preço). Use “✎ editar” para completar.</div>` : ''}
+      ${(() => { const d = m.conv.map(c => [c, divergencias(c)]).filter(x => x[1].length);
+        return d.length ? `<div class="cert-aviso"><b>⚠ Proposta diferente da ficha cadastral</b> — confira antes de decidir, porque o regime e as alíquotas mudam o crédito de IBS/CBS e o custo líquido:<ul style="margin:6px 0 0;padding-left:18px">${d.map(([c, l]) => `<li><b>${h(fornecedorDe(c).nome)}</b>: ${l.map(h).join('; ')}</li>`).join('')}</ul></div>` : ''; })()}
       ${crit === 'global' && !m.completos.length ? `<div class="cert-aviso">Critério global: nenhum fornecedor cotou <b>todos</b> os itens. Indique o vencedor manualmente com justificativa, ou mude o critério para “por item”.</div>` : ''}
       <div class="table-scroll"><table class="data cert-mapa"><thead><tr><th>#</th><th>Insumo</th><th class="num">Qtd.</th>
-        ${m.conv.map(c => `<th class="forn">${h(fornecedorDe(c).nome)}<span class="cert-sub">${h((REGIMES[c.regime_tributario] || SEM_REGIME).t)}</span>${decide ? `<br><button class="btn small ghost" data-editmapa="${c.id}" title="Editar a resposta deste fornecedor" style="padding:2px 8px;margin-top:4px">✎ editar</button>` : ''}${crit === 'global' && decide ? `<br><label class="radio"><input type="radio" name="cdVG" value="${c.id}" ${vg === c.id ? 'checked' : ''}> vencedor</label>` : ''}</th>`).join('')}
+        ${m.conv.map(c => `<th class="forn">${h(fornecedorDe(c).nome)}<span class="cert-sub">${h((REGIMES[c.regime_tributario] || SEM_REGIME).t)}</span>${seloDiv(c)}${decide ? `<br><button class="btn small ghost" data-editmapa="${c.id}" title="Editar a resposta deste fornecedor" style="padding:2px 8px;margin-top:4px">✎ editar</button>` : ''}${crit === 'global' && decide ? `<br><label class="radio"><input type="radio" name="cdVG" value="${c.id}" ${vg === c.id ? 'checked' : ''}> vencedor</label>` : ''}</th>`).join('')}
         <th class="num">Média (líquido)</th>${crit === 'item' ? '<th>Vencedor do item</th>' : ''}</tr></thead>
       <tbody>${m.itens.map((li, n) => {
         const venc = res[li.item.id];
