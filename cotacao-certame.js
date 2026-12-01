@@ -272,6 +272,12 @@
     });
     return out;
   }
+  // termo de responsabilidade aceito pelo fornecedor ao enviar a proposta pelo link (supabase/cotacao_termo.sql)
+  const termoTxt = c => c.termo_aceito_em
+    ? `Termo aceito por ${c.termo_nome || '—'}${c.termo_cargo ? ' (' + c.termo_cargo + ')' : ''} em ${fmtDataHora(c.termo_aceito_em)}`
+    : (c.respondido_via === 'manual' ? 'Lançada pelo comprador, sem termo do fornecedor' : 'Sem termo de responsabilidade');
+  const seloTermo = c => c.status !== 'respondido' ? ''
+    : `<span class="cert-sub" title="${h(c.termo_texto || '')}" style="color:${c.termo_aceito_em ? 'var(--teal)' : 'var(--text-faint)'}">${c.termo_aceito_em ? '✔ ' : ''}${h(termoTxt(c))}</span>`;
   const seloDiv = c => { const d = divergencias(c); return d.length ? `<span class="cert-div" title="${h(d.join('\n'))}">⚠ difere da ficha cadastral</span>` : ''; };
 
   /* ---------------- mapa comparativo (cálculo) ---------------- */
@@ -717,7 +723,7 @@
             <tbody>${A.convites.length ? A.convites.map(c => {
               const f = fornecedorDe(c), t = m && m.totais.find(x => x.conv.id === c.id);
               return `<tr><td class="wrap" style="min-width:160px">${h(f.nome)}${c.observacao ? `<span class="cert-sub">“${h(c.observacao)}”</span>` : ''}</td><td>${h(fmtFone(f.telefone))}</td>
-                <td>${pill(ST_CONV[c.status])}${c.status === 'respondido' ? `<span class="cert-sub">${h((REGIMES[c.regime_tributario] || SEM_REGIME).t)}</span>${seloDiv(c)}` : ''}${c.respondido_via === 'manual' ? '<span class="cert-sub">lançado pelo comprador</span>' : ''}${c.editado_em ? `<span class="cert-sub" title="Última correção feita no painel">✎ editado por ${h(c.editado_por_nome || 'comprador')} em ${fmtDataHora(c.editado_em)}</span>` : ''}</td>
+                <td>${pill(ST_CONV[c.status])}${c.status === 'respondido' ? `<span class="cert-sub">${h((REGIMES[c.regime_tributario] || SEM_REGIME).t)}</span>${seloDiv(c)}${seloTermo(c)}` : ''}${c.editado_em ? `<span class="cert-sub" title="Última correção feita no painel">✎ editado por ${h(c.editado_por_nome || 'comprador')} em ${fmtDataHora(c.editado_em)}</span>` : ''}</td>
                 <td>${fmtDataHora(c.enviado_em)}</td><td>${fmtDataHora(c.respondido_em)}</td>
                 <td class="num">${t && t.cot ? 'R$ ' + money(t.totalNota) + `<span class="cert-sub">líquido R$ ${money(t.total)} · ${t.cot}/${A.itens.length} itens</span>` : '—'}</td>
                 <td><div class="cert-acoes">
@@ -770,7 +776,7 @@
         return d.length ? `<div class="cert-aviso"><b>⚠ Proposta diferente da ficha cadastral</b> — confira antes de decidir, porque o regime e as alíquotas mudam o crédito de IBS/CBS e o custo líquido:<ul style="margin:6px 0 0;padding-left:18px">${d.map(([c, l]) => `<li><b>${h(fornecedorDe(c).nome)}</b>: ${l.map(h).join('; ')}${podeLancar() && fornecedorDe(c).id ? ` <button class="btn small" data-atficha="${c.id}" title="Grava na ficha cadastral o regime e as alíquotas informados nesta proposta" style="margin-left:6px;padding:2px 8px">↻ Atualizar ficha com a proposta</button>` : ''}</li>`).join('')}</ul></div>` : ''; })()}
       ${crit === 'global' && !m.completos.length ? `<div class="cert-aviso">Critério global: nenhum fornecedor cotou <b>todos</b> os itens. Indique o vencedor manualmente com justificativa, ou mude o critério para “por item”.</div>` : ''}
       <div class="table-scroll"><table class="data cert-mapa"><thead><tr><th>#</th><th>Insumo</th><th class="num">Qtd.</th>
-        ${m.conv.map(c => `<th class="forn">${h(fornecedorDe(c).nome)}<span class="cert-sub">${h((REGIMES[c.regime_tributario] || SEM_REGIME).t)}</span>${seloDiv(c)}${decide ? `<br><button class="btn small ghost" data-editmapa="${c.id}" title="Editar a resposta deste fornecedor" style="padding:2px 8px;margin-top:4px">✎ editar</button>` : ''}${crit === 'global' && decide ? `<br><label class="radio"><input type="radio" name="cdVG" value="${c.id}" ${vg === c.id ? 'checked' : ''}> vencedor</label>` : ''}</th>`).join('')}
+        ${m.conv.map(c => `<th class="forn">${h(fornecedorDe(c).nome)}<span class="cert-sub">${h((REGIMES[c.regime_tributario] || SEM_REGIME).t)}</span>${seloDiv(c)}${seloTermo(c)}${decide ? `<br><button class="btn small ghost" data-editmapa="${c.id}" title="Editar a resposta deste fornecedor" style="padding:2px 8px;margin-top:4px">✎ editar</button>` : ''}${crit === 'global' && decide ? `<br><label class="radio"><input type="radio" name="cdVG" value="${c.id}" ${vg === c.id ? 'checked' : ''}> vencedor</label>` : ''}</th>`).join('')}
         <th class="num">Média (líquido)</th>${crit === 'item' ? '<th>Vencedor do item</th>' : ''}</tr></thead>
       <tbody>${m.itens.map((li, n) => {
         const venc = res[li.item.id];
@@ -1252,7 +1258,7 @@
       <span><b>Situação:</b> ${STATUS[p.status].t}</span><span><b>Emitido em:</b> ${new Date().toLocaleString('pt-BR')}</span></div>
       <table><thead><tr><th>#</th><th>Insumo</th><th>Qtd.</th>${m.conv.map((c, k) => `<th>${h(nomes[k])}<br><small>${h((REGIMES[c.regime_tributario] || SEM_REGIME).t)}<br>preço unit. / custo líquido (R$)</small></th>`).join('')}<th>Vencedor</th></tr></thead><tbody>${linhas}</tbody>
       <tfoot>${rodape('Subtotal (preço)', t => `<td class="n">${money(t.sub)}</td>`)}${rodape('IBS/CBS', t => `<td class="n">${money(t.trib)}</td>`)}${rodape('Frete', t => `<td class="n">${money(t.frete)}</td>`)}${rodape('Total na nota', t => `<td class="n">${money(t.totalNota)}</td>`)}${rodape('(−) Crédito de IBS/CBS', t => `<td class="n">${money(t.credito)}</td>`)}${rodape('Custo líquido', t => `<td class="n">${money(t.total)}</td>`)}
-      ${rodape('Prazo de entrega', t => `<td>${h(t.conv.prazo_entrega || '—')}</td>`)}${rodape('Pagamento', t => `<td>${h(t.conv.condicao_pagamento || '—')}</td>`)}</tfoot></table>
+      ${rodape('Prazo de entrega', t => `<td>${h(t.conv.prazo_entrega || '—')}</td>`)}${rodape('Pagamento', t => `<td>${h(t.conv.condicao_pagamento || '—')}</td>`)}${rodape('Validade', t => `<td>${t.conv.validade_proposta ? new Date(t.conv.validade_proposta + 'T12:00').toLocaleDateString('pt-BR') : '—'}</td>`)}${rodape('Termo de responsabilidade', t => `<td>${h(termoTxt(t.conv))}</td>`)}</tfoot></table>
       <p><b>Custo líquido indicado (itens):</b> R$ ${money(totalV)}. Comparação pelo custo líquido = preço + IBS/CBS na nota − crédito de IBS/CBS (${pct(m.aprov * 100)}% de aproveitamento). Verde = menor custo líquido do item; contorno = vencedor indicado.</p>
       ${p.justificativa ? `<p><b>Justificativa:</b> ${h(p.justificativa)}</p>` : ''}
       <div class="ass"><div>Comprador${p.comprador_nome ? ': ' + h(p.comprador_nome) : ''}</div><div>Aprovação</div></div></body></html>`);
