@@ -119,7 +119,7 @@
     { id: 'decl', titulo: '6. Declaração', campos: [
       { k: 'declarante_nome', t: 'Nome de quem preencheu', obrig: true, max: 120 },
       { k: 'declarante_cargo', t: 'Cargo / função', max: 80 },
-      { k: 'declaracao_aceita', t: 'Declaro que as informações são verdadeiras e me comprometo a avisar qualquer mudança de regime ou enquadramento tributário.', tipo: 'chk', obrig: true, full: true }
+      { k: 'declaracao_aceita', t: 'Declaro que as informações são verdadeiras e me comprometo a avisar qualquer mudança de regime ou enquadramento tributário. Declaro também que, nas cotações que eu responder, manterei os preços e condições ofertados durante o prazo de validade de cada proposta.', tipo: 'chk', obrig: true, full: true }
     ]}
   ];
   var CAMPOS = [];

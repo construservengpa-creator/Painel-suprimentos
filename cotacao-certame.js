@@ -272,6 +272,12 @@
     });
     return out;
   }
+  // termo de responsabilidade aceito pelo fornecedor ao enviar a proposta pelo link (supabase/cotacao_termo.sql)
+  const termoTxt = c => c.termo_aceito_em
+    ? `Termo aceito por ${c.termo_nome || '—'}${c.termo_cargo ? ' (' + c.termo_cargo + ')' : ''} em ${fmtDataHora(c.termo_aceito_em)}`
+    : (c.respondido_via === 'manual' ? 'Lançada pelo comprador, sem termo do fornecedor' : 'Sem termo de responsabilidade');
+  const seloTermo = c => c.status !== 'respondido' ? ''
+    : `<span class="cert-sub" title="${h(c.termo_texto || '')}" style="color:${c.termo_aceito_em ? 'var(--teal)' : 'var(--text-faint)'}">${c.termo_aceito_em ? '✔ ' : ''}${h(termoTxt(c))}</span>`;
   const seloDiv = c => { const d = divergencias(c); return d.length ? `<span class="cert-div" title="${h(d.join('\n'))}">⚠ difere da ficha cadastral</span>` : ''; };
 
   /* ---------------- mapa comparativo (cálculo) ---------------- */
@@ -717,7 +723,7 @@
             <tbody>${A.convites.length ? A.convites.map(c => {
               const f = fornecedorDe(c), t = m && m.totais.find(x => x.conv.id === c.id);
               return `<tr><td class="wrap" style="min-width:160px">${h(f.nome)}${c.observacao ? `<span class="cert-sub">“${h(c.observacao)}”</span>` : ''}</td><td>${h(fmtFone(f.telefone))}</td>
-                <td>${pill(ST_CONV[c.status])}${c.status === 'respondido' ? `<span class="cert-sub">${h((REGIMES[c.regime_tributario] || SEM_REGIME).t)}</span>${seloDiv(c)}` : ''}${c.respondido_via === 'manual' ? '<span class="cert-sub">lançado pelo comprador</span>' : ''}${c.editado_em ? `<span class="cert-sub" title="Última correção feita no painel">✎ editado por ${h(c.editado_por_nome || 'comprador')} em ${fmtDataHora(c.editado_em)}</span>` : ''}</td>
+                <td>${pill(ST_CONV[c.status])}${c.status === 'respondido' ? `<span class="cert-sub">${h((REGIMES[c.regime_tributario] || SEM_REGIME).t)}</span>${seloDiv(c)}${seloTermo(c)}` : ''}${c.editado_em ? `<span class="cert-sub" title="Última correção feita no painel">✎ editado por ${h(c.editado_por_nome || 'comprador')} em ${fmtDataHora(c.editado_em)}</span>` : ''}</td>
                 <td>${fmtDataHora(c.enviado_em)}</td><td>${fmtDataHora(c.respondido_em)}</td>
                 <td class="num">${t && t.cot ? 'R$ ' + money(t.totalNota) + `<span class="cert-sub">líquido R$ ${money(t.total)} · ${t.cot}/${A.itens.length} itens</span>` : '—'}</td>
                 <td><div class="cert-acoes">
@@ -767,10 +773,10 @@
       </div>
       ${m.semRegime.length ? `<div class="cert-aviso">${m.semRegime.map(c => h(fornecedorDe(c).nome)).join(', ')} não informou o regime tributário — a proposta entra sem crédito de IBS/CBS (custo = preço). Use “✎ editar” para completar.</div>` : ''}
       ${(() => { const d = m.conv.map(c => [c, divergencias(c)]).filter(x => x[1].length);
-        return d.length ? `<div class="cert-aviso"><b>⚠ Proposta diferente da ficha cadastral</b> — confira antes de decidir, porque o regime e as alíquotas mudam o crédito de IBS/CBS e o custo líquido:<ul style="margin:6px 0 0;padding-left:18px">${d.map(([c, l]) => `<li><b>${h(fornecedorDe(c).nome)}</b>: ${l.map(h).join('; ')}</li>`).join('')}</ul></div>` : ''; })()}
+        return d.length ? `<div class="cert-aviso"><b>⚠ Proposta diferente da ficha cadastral</b> — confira antes de decidir, porque o regime e as alíquotas mudam o crédito de IBS/CBS e o custo líquido:<ul style="margin:6px 0 0;padding-left:18px">${d.map(([c, l]) => `<li><b>${h(fornecedorDe(c).nome)}</b>: ${l.map(h).join('; ')}${podeLancar() && fornecedorDe(c).id ? ` <button class="btn small" data-atficha="${c.id}" title="Grava na ficha cadastral o regime e as alíquotas informados nesta proposta" style="margin-left:6px;padding:2px 8px">↻ Atualizar ficha com a proposta</button>` : ''}</li>`).join('')}</ul></div>` : ''; })()}
       ${crit === 'global' && !m.completos.length ? `<div class="cert-aviso">Critério global: nenhum fornecedor cotou <b>todos</b> os itens. Indique o vencedor manualmente com justificativa, ou mude o critério para “por item”.</div>` : ''}
       <div class="table-scroll"><table class="data cert-mapa"><thead><tr><th>#</th><th>Insumo</th><th class="num">Qtd.</th>
-        ${m.conv.map(c => `<th class="forn">${h(fornecedorDe(c).nome)}<span class="cert-sub">${h((REGIMES[c.regime_tributario] || SEM_REGIME).t)}</span>${seloDiv(c)}${decide ? `<br><button class="btn small ghost" data-editmapa="${c.id}" title="Editar a resposta deste fornecedor" style="padding:2px 8px;margin-top:4px">✎ editar</button>` : ''}${crit === 'global' && decide ? `<br><label class="radio"><input type="radio" name="cdVG" value="${c.id}" ${vg === c.id ? 'checked' : ''}> vencedor</label>` : ''}</th>`).join('')}
+        ${m.conv.map(c => `<th class="forn">${h(fornecedorDe(c).nome)}<span class="cert-sub">${h((REGIMES[c.regime_tributario] || SEM_REGIME).t)}</span>${seloDiv(c)}${seloTermo(c)}${decide ? `<br><button class="btn small ghost" data-editmapa="${c.id}" title="Editar a resposta deste fornecedor" style="padding:2px 8px;margin-top:4px">✎ editar</button>` : ''}${crit === 'global' && decide ? `<br><label class="radio"><input type="radio" name="cdVG" value="${c.id}" ${vg === c.id ? 'checked' : ''}> vencedor</label>` : ''}</th>`).join('')}
         <th class="num">Média (líquido)</th>${crit === 'item' ? '<th>Vencedor do item</th>' : ''}</tr></thead>
       <tbody>${m.itens.map((li, n) => {
         const venc = res[li.item.id];
@@ -829,6 +835,48 @@
     const ba = $('#cdAvisarVenc', el); if (ba) ba.addEventListener('click', () => avisarVencedores(m));
     const br = $('#cdRegCrit', el); if (br) br.addEventListener('click', () => registrarCriticos(m));
     $$('[data-editmapa]', el).forEach(b => b.addEventListener('click', () => lancarManual(A.convites.find(c => c.id === Number(b.dataset.editmapa)))));
+    $$('[data-atficha]', el).forEach(b => b.addEventListener('click', () => atualizarFichaComProposta(A.convites.find(c => c.id === Number(b.dataset.atficha)), b)));
+  }
+
+  /* grava na ficha cadastral do fornecedor o regime e as alíquotas usuais de CBS/IBS informados na proposta.
+     Alíquota: a que mais aparece nos itens cotados (quando há valores diferentes, avisa antes). */
+  async function atualizarFichaComProposta(c, btn){
+    const f = fornecedorDe(c);
+    if (!c || !f.id) return;
+    const resp = S.atual.respostas.filter(r => r.convite_id === c.id && r.disponivel !== false && r.valor_unitario != null);
+    const moda = k => {
+      const cont = new Map();
+      resp.forEach(r => { if (r[k] != null) { const v = Number(r[k]); cont.set(v, (cont.get(v) || 0) + 1); } });
+      if (!cont.size) return null;
+      const ord = [...cont.entries()].sort((a, b) => b[1] - a[1]);
+      return { v: ord[0][0], varios: cont.size > 1 };
+    };
+    const nomeReg = r => r === 'nao_contribuinte' ? 'Não contribuinte de IBS/CBS' : r ? (REGIMES[r] || { t: r }).t : '(em branco)';
+    const upd = {}, linhas = [];
+    if (c.regime_tributario && c.regime_tributario !== f.regime_ibs_cbs) {
+      upd.regime_ibs_cbs = c.regime_tributario;
+      if (c.regime_tributario !== 'simples_por_fora') upd.opcao_regular_periodo = null;
+      linhas.push(`• Enquadramento no IBS/CBS: ${nomeReg(f.regime_ibs_cbs)} → ${nomeReg(c.regime_tributario)}`);
+    }
+    [['aliq_cbs', 'CBS'], ['aliq_ibs', 'IBS']].forEach(([k, nome]) => {
+      const m = moda(k);
+      if (!m || (f[k + '_padrao'] != null && Math.abs(Number(f[k + '_padrao']) - m.v) <= 0.0001)) return;
+      upd[k + '_padrao'] = m.v;
+      linhas.push(`• Alíquota de ${nome} usual: ${f[k + '_padrao'] != null ? pct(f[k + '_padrao']) + '%' : '(em branco)'} → ${pct(m.v)}%` +
+        (m.varios ? ` (a proposta tem valores diferentes entre os itens; usa o mais frequente)` : ''));
+    });
+    if (!linhas.length) { alert('A ficha cadastral já está igual a esta proposta.'); return; }
+    if (!confirm(`Atualizar a ficha cadastral de ${f.nome} com os dados desta proposta?\n\n${linhas.join('\n')}\n\nOs demais campos da ficha não mudam.`)) return;
+    const P = window.PERFIL || {};
+    Object.assign(upd, { ficha_atualizada_em: new Date().toISOString(), ficha_atualizada_via: 'painel', ficha_atualizada_por_nome: P.nome || null });
+    if (btn) { btn.disabled = true; btn.textContent = 'Gravando…'; }
+    try {
+      const { error } = await SB().from('cotacao_fornecedores').update(upd).eq('id', f.id);
+      if (error) throw error;
+      Object.assign(f, upd);
+      toast(`Ficha cadastral de ${f.nome} atualizada com a proposta.`);
+      render();
+    } catch (e) { erro(e, 'Não foi possível atualizar a ficha cadastral.'); if (btn) { btn.disabled = false; btn.textContent = '↻ Atualizar ficha com a proposta'; } }
   }
 
   function ligarDetalhe(){
@@ -1210,7 +1258,7 @@
       <span><b>Situação:</b> ${STATUS[p.status].t}</span><span><b>Emitido em:</b> ${new Date().toLocaleString('pt-BR')}</span></div>
       <table><thead><tr><th>#</th><th>Insumo</th><th>Qtd.</th>${m.conv.map((c, k) => `<th>${h(nomes[k])}<br><small>${h((REGIMES[c.regime_tributario] || SEM_REGIME).t)}<br>preço unit. / custo líquido (R$)</small></th>`).join('')}<th>Vencedor</th></tr></thead><tbody>${linhas}</tbody>
       <tfoot>${rodape('Subtotal (preço)', t => `<td class="n">${money(t.sub)}</td>`)}${rodape('IBS/CBS', t => `<td class="n">${money(t.trib)}</td>`)}${rodape('Frete', t => `<td class="n">${money(t.frete)}</td>`)}${rodape('Total na nota', t => `<td class="n">${money(t.totalNota)}</td>`)}${rodape('(−) Crédito de IBS/CBS', t => `<td class="n">${money(t.credito)}</td>`)}${rodape('Custo líquido', t => `<td class="n">${money(t.total)}</td>`)}
-      ${rodape('Prazo de entrega', t => `<td>${h(t.conv.prazo_entrega || '—')}</td>`)}${rodape('Pagamento', t => `<td>${h(t.conv.condicao_pagamento || '—')}</td>`)}</tfoot></table>
+      ${rodape('Prazo de entrega', t => `<td>${h(t.conv.prazo_entrega || '—')}</td>`)}${rodape('Pagamento', t => `<td>${h(t.conv.condicao_pagamento || '—')}</td>`)}${rodape('Validade', t => `<td>${t.conv.validade_proposta ? new Date(t.conv.validade_proposta + 'T12:00').toLocaleDateString('pt-BR') : '—'}</td>`)}${rodape('Termo de responsabilidade', t => `<td>${h(termoTxt(t.conv))}</td>`)}</tfoot></table>
       <p><b>Custo líquido indicado (itens):</b> R$ ${money(totalV)}. Comparação pelo custo líquido = preço + IBS/CBS na nota − crédito de IBS/CBS (${pct(m.aprov * 100)}% de aproveitamento). Verde = menor custo líquido do item; contorno = vencedor indicado.</p>
       ${p.justificativa ? `<p><b>Justificativa:</b> ${h(p.justificativa)}</p>` : ''}
       <div class="ass"><div>Comprador${p.comprador_nome ? ': ' + h(p.comprador_nome) : ''}</div><div>Aprovação</div></div></body></html>`);
