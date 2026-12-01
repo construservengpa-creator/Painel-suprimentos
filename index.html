@@ -11237,6 +11237,7 @@ function fmtBRDate(iso){
 }
 
 function fmtMoney(v){
+  if(Math.abs(v) < 0.005) v = 0;   // evita "-0,00" por arredondamento
   return v.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
 }
 
@@ -13038,31 +13039,123 @@ async function deleteVinculoCredito(id){
 function vinculosDoCredito(creditoId){
   return vinculosCredito.filter(v=>String(v.creditoId)===String(creditoId));
 }
-function creditoAbatido(creditoId){
+function creditoAbatidoBruto(creditoId){
   return vinculosDoCredito(creditoId).reduce((s,v)=>s+vinculoValorEfetivo(v),0);
 }
 // Dentro do total "comprometido" (creditoAbatido), separa o que ainda é
 // só reserva (previsto, sem nota fiscal) do que já foi de fato realizado
 // (com nota fiscal confirmada) — pra não apresentar um valor reservado
 // como se já tivesse sido abatido de verdade.
-function creditoReservado(creditoId){
+function creditoReservadoBruto(creditoId){
   return vinculosDoCredito(creditoId).filter(v=>vinculoStatusAtual(v)==='previsto' && !vinculoAntecipado(v)).reduce((s,v)=>s+Math.max(0,(v.valorPrevisto||0)-vinculoFaturado(v)),0);
 }
 // Abatido de fato: notas fiscais dos pedidos normais + valor integral dos
 // pedidos pagos antecipadamente.
-function creditoRealizadoAbatido(creditoId){
+function creditoRealizadoAbatidoBruto(creditoId){
   return vinculosDoCredito(creditoId).filter(v=>v.status==='realizado'||v.status==='previsto').reduce((s,v)=>s+(vinculoAntecipado(v) ? (v.valorPrevisto||0) : vinculoFaturado(v)),0);
 }
 // Parte do abatido que é pagamento antecipado (já pago, independe das notas).
 function creditoPagoAntecipado(creditoId){
   return vinculosDoCredito(creditoId).filter(vinculoAntecipado).reduce((s,v)=>s+(v.valorPrevisto||0),0);
 }
-// Saldo livre do crédito: valor total menos o que os pedidos vinculados comprometem.
+
+// Transbordo entre créditos do mesmo credor e da mesma obra: um crédito não
+// fica negativo. Se os pedidos vinculados passarem do valor do crédito (ex.:
+// a nota fiscal veio maior que o previsto no vínculo), o excedente é abatido
+// do crédito seguinte do grupo (do mais antigo para o mais novo, a mesma
+// ordem de consumo do vínculo). Só o último crédito do grupo pode ficar
+// negativo — aí o grupo inteiro realmente estourou.
+// Retorna, por crédito: { saiFat, saiRes, entraFat, entraRes, para:[{id,valor}], de:[{id,valor}] }.
+let _transbordoCache = { chave:null, mapa:null };
+function transbordoCreditos(){
+  const c = _transbordoCache;
+  const chave = [creditos, vinculosCredito, state.rows, notasExtrasCredito];
+  if(c.mapa && c.chave && c.chave.every((x,i)=>x===chave[i])) return c.mapa;
+  const mapa = new Map();
+  const norm = t=>String(t||'').trim().toUpperCase();
+  const grupos = new Map();
+  creditos.forEach(cr=>{
+    const k = norm(cr.empresaBeneficiaria)+'|'+norm(cr.obra);
+    if(!grupos.has(k)) grupos.set(k, []);
+    grupos.get(k).push(cr);
+  });
+  const r2 = v=>Math.round(v*100)/100;
+  grupos.forEach(itens=>{
+    if(itens.length < 2) return;
+    itens.sort(compararCreditosMaisAntigoPrimeiro);
+    // excedente ainda sem crédito: { fat, res, de:[{id,valor}] }
+    let pend = { fat:0, res:0, de:[] };
+    itens.forEach((cr, i)=>{
+      const t = { saiFat:0, saiRes:0, entraFat:0, entraRes:0, para:[], de:[] };
+      mapa.set(String(cr.id), t);
+      // recebe o excedente dos créditos anteriores, até o saldo livre deste
+      if(pend.fat + pend.res > 0.005){
+        const livre = Math.max(0, cr.valorTotal - creditoAbatidoBruto(cr.id));
+        const ultimo = i === itens.length-1;
+        let cabe = ultimo ? pend.fat + pend.res : Math.min(livre, pend.fat + pend.res);
+        const entraFat = Math.min(cabe, pend.fat); cabe -= entraFat;
+        const entraRes = Math.min(cabe, pend.res);
+        t.entraFat = r2(entraFat); t.entraRes = r2(entraRes);
+        let resta = t.entraFat + t.entraRes;
+        pend.fat = r2(pend.fat - t.entraFat); pend.res = r2(pend.res - t.entraRes);
+        // de quem veio (na ordem em que transbordou)
+        while(resta > 0.005 && pend.de.length){
+          const o = pend.de[0], q = r2(Math.min(o.valor, resta));
+          t.de.push({ id:o.id, valor:q });
+          const origem = mapa.get(o.id); if(origem) origem.para.push({ id:String(cr.id), valor:q });
+          o.valor = r2(o.valor - q); resta = r2(resta - q);
+          if(o.valor <= 0.005) pend.de.shift();
+        }
+      }
+      if(i === itens.length-1) return;   // o último fica com o que sobrar
+      // o que passar do valor deste crédito segue para o próximo
+      const fat = creditoRealizadoAbatidoBruto(cr.id) + t.entraFat;
+      const res = creditoReservadoBruto(cr.id) + t.entraRes;
+      const exc = r2(fat + res - cr.valorTotal);
+      if(exc > 0.005){
+        // o faturado tem prioridade no crédito; sai primeiro a reserva
+        t.saiRes = r2(Math.min(exc, res));
+        t.saiFat = r2(exc - t.saiRes);
+        pend.fat = r2(pend.fat + t.saiFat); pend.res = r2(pend.res + t.saiRes);
+        pend.de.push({ id:String(cr.id), valor:exc });
+      }
+    });
+  });
+  c.chave = chave; c.mapa = mapa;
+  return mapa;
+}
+function creditoTransbordo(creditoId){
+  return transbordoCreditos().get(String(creditoId)) || { saiFat:0, saiRes:0, entraFat:0, entraRes:0, para:[], de:[] };
+}
+function creditoReservado(creditoId){
+  const t = creditoTransbordo(creditoId);
+  return creditoReservadoBruto(creditoId) - t.saiRes + t.entraRes;
+}
+function creditoRealizadoAbatido(creditoId){
+  const t = creditoTransbordo(creditoId);
+  return creditoRealizadoAbatidoBruto(creditoId) - t.saiFat + t.entraFat;
+}
+function creditoAbatido(creditoId){
+  const t = creditoTransbordo(creditoId);
+  return creditoAbatidoBruto(creditoId) - t.saiFat - t.saiRes + t.entraFat + t.entraRes;
+}
+// Saldo livre do crédito: valor total menos o que os pedidos vinculados
+// comprometem (já com o transbordo entre créditos do mesmo grupo).
 function creditoSaldoBruto(c){
   return c.valorTotal - creditoAbatido(c.id);
 }
 function creditoSaldo(c){
   return creditoSaldoBruto(c);
+}
+// Linhas de explicação do transbordo, para o detalhe e o relatório.
+function creditoTransbordoTextos(creditoId){
+  const t = creditoTransbordo(creditoId);
+  const nome = id=>{ const c = creditos.find(cc=>String(cc.id)===String(id)); return c ? (c.descricao || c.obra) : 'outro crédito'; };
+  const soma = l=>{ const m = new Map(); l.forEach(x=>m.set(x.id,(m.get(x.id)||0)+x.valor)); return [...m.entries()]; };
+  return {
+    para: soma(t.para).map(([id,v])=>({ nome:nome(id), valor:v })),
+    de: soma(t.de).map(([id,v])=>({ nome:nome(id), valor:v }))
+  };
 }
 
 // Identifica a "empresa" de uma obra a partir do código no início do nome
@@ -13378,6 +13471,7 @@ function imprimirRelatorioCreditos(){
     gT += c.valorTotal; gF += fat; gR += res; gA += ant;
     const pf = c.valorTotal>0 ? Math.min(100, fat/c.valorTotal*100) : 0, pa = c.valorTotal>0 ? Math.min(100-pf, ant/c.valorTotal*100) : 0, pr = c.valorTotal>0 ? Math.min(100-pf-pa, res/c.valorTotal*100) : 0;
     const vs = vinculosDoCredito(c.id);
+    const trTx = creditoTransbordoTextos(c.id);
     let tP=0,tF=0,tR=0,tE=0;
     const linhas = vs.map(v=>{
       const ped = pedidosMap.get(String(v.numPedido)), status = vinculoStatusAtual(v), cancel = status==='cancelado';
@@ -13410,7 +13504,7 @@ function imprimirRelatorioCreditos(){
       ${vs.length ? `<table><colgroup><col style="width:9.5%"><col style="width:16.5%"><col style="width:15%"><col style="width:13%"><col style="width:20%"><col style="width:13%"><col style="width:13%"></colgroup>
         <thead><tr><th>Pedido</th><th>Fornecedor / finalidade</th><th>Situação</th><th class="n">Previsto</th><th class="n">Faturado (notas)</th><th class="n">Reservado</th><th class="n">Conta no crédito</th></tr></thead>
         <tbody>${linhas.slice(0,-1).join('')}</tbody>
-        <tbody class="fim">${linhas[linhas.length-1]}<tr class="tot"><td colspan="3">Total dos pedidos vinculados</td><td class="n">${m(tP)}</td><td class="n">${m(tF)}</td><td class="n">${m(tR)}</td><td class="n">${m(tE)}</td></tr></tbody></table>`
+        <tbody class="fim">${linhas[linhas.length-1]}<tr class="tot"><td colspan="3">Total dos pedidos vinculados</td><td class="n">${m(tP)}</td><td class="n">${m(tF)}</td><td class="n">${m(tR)}</td><td class="n">${m(tE)}</td></tr>${trTx.para.map(x=>`<tr class="tot"><td colspan="6">Excedente abatido do crédito seguinte (${e(x.nome)})</td><td class="n">− ${m(x.valor)}</td></tr>`).join('')}${trTx.de.map(x=>`<tr class="tot"><td colspan="6">Excedente recebido de ${e(x.nome)}</td><td class="n">+ ${m(x.valor)}</td></tr>`).join('')}</tbody></table>`
       : '<div class="mut" style="padding:6px 0">Nenhum pedido vinculado a este crédito.</div>'}
     </section>`;
   }).join('');
@@ -13885,6 +13979,7 @@ function renderCreditos(){
     const antecipado = creditoPagoAntecipado(c.id);
     const faturado = abatidoTot - antecipado;   // só notas fiscais de pedidos normais
     const saldo = c.valorTotal - reservado - abatidoTot;
+    const trTx = creditoTransbordoTextos(c.id);
     const isOpen = creditoDetailOpen.has(String(c.id));
     const vinculos = vinculosDoCredito(c.id);
     const anexos = anexosDoCredito(c.id);
@@ -13905,7 +14000,7 @@ function renderCreditos(){
         ${antecipado>0.005?`<div class="cr-num" title="Pedidos pagos antecipadamente: o valor pago já conta no crédito; as notas fiscais são só controle de saldo de NF"><span class="cr-dot ant"></span><span class="lbl">Pago antecipado</span> R$ ${fmtMoney(antecipado)} <span class="cr-pct">(${pctTxt(antecipado,c.valorTotal)})</span></div>`:''}
         <div class="cr-num"><span class="cr-dot res"></span><span class="lbl">Reservado</span> R$ ${fmtMoney(reservado)} <span class="cr-pct">(${pctTxt(reservado,c.valorTotal)})</span></div>
       </td>
-      <td><span class="saldo-pill ${saldo>0.005?'pos':'zero'}">R$ ${fmtMoney(saldo)}</span><span class="cr-sub">${pctTxt(Math.max(0,saldo),c.valorTotal)} do crédito</span></td>
+      <td><span class="saldo-pill ${saldo>0.005?'pos':'zero'}">R$ ${fmtMoney(saldo)}</span><span class="cr-sub">${pctTxt(Math.max(0,saldo),c.valorTotal)} do crédito</span>${trTx.para.map(x=>`<span class="cr-sub" title="Os pedidos vinculados passaram do valor deste crédito; o excedente foi abatido do crédito seguinte do mesmo credor e obra">R$ ${fmtMoney(x.valor)} excedente → ${esc(x.nome)}</span>`).join('')}${trTx.de.map(x=>`<span class="cr-sub" title="Excedente de um crédito anterior do mesmo credor e obra, abatido deste">inclui R$ ${fmtMoney(x.valor)} excedente de ${esc(x.nome)}</span>`).join('')}</td>
       <td>${c.dataDisponibilidade?fmtBRDate(c.dataDisponibilidade):'—'}</td>
       <td class="no-print cr-acoes">${anexosCreditoDisponivel ? `<button class="ghost gestor-credito-only" data-anexar-credito="${c.id}" title="Anexar o relatório/documento de origem do crédito (PDF, planilha, imagem... até 20 MB)" ${enviando?'disabled':''}>${enviando?'Enviando…':'📎 Anexar'}</button> ` : ''}<button class="ghost gestor-credito-only" data-edit-credito="${c.id}">Editar</button> <button class="danger gestor-credito-only" data-del-credito="${c.id}">Excluir</button></td>
     </tr>`;
@@ -13954,6 +14049,8 @@ function renderCreditos(){
           <th>Pedido</th><th>Fornecedor / finalidade</th><th>Situação</th><th class="num">Previsto no pedido</th><th class="num">Faturado (notas)</th><th class="num">Ainda reservado</th><th class="num">Conta no crédito</th><th class="no-print"></th>
         </tr></thead><tbody>${linhas}</tbody>
         <tfoot><tr><td colspan="3">Total dos pedidos vinculados</td><td class="num">R$ ${fmtMoney(tPrev)}</td><td class="num">R$ ${fmtMoney(tFat)}</td><td class="num">R$ ${fmtMoney(tRes)}</td><td class="num">R$ ${fmtMoney(tEf)}</td><td class="no-print"></td></tr>
+        ${trTx.para.map(x=>`<tr><td colspan="6">Excedente abatido do crédito seguinte (${esc(x.nome)})</td><td class="num">− R$ ${fmtMoney(x.valor)}</td><td class="no-print"></td></tr>`).join('')}
+        ${trTx.de.map(x=>`<tr><td colspan="6">Excedente recebido de ${esc(x.nome)}</td><td class="num">+ R$ ${fmtMoney(x.valor)}</td><td class="no-print"></td></tr>`).join('')}
         ${vinculos.some(vinculoAntecipado)?`<tr><td colspan="8" class="cr-nfctl" style="text-align:left;">💰 Pedidos pagos antecipadamente contam inteiros no crédito pelo valor pago. As notas fiscais deles são apenas controle de saldo de nota fiscal${tNf>0.005?` — ainda faltam R$ ${fmtMoney(tNf)} em NF a receber (não entra no "Ainda reservado")`:' — notas completas'}.</td></tr>`:''}</tfoot>
         </table>`
         : `<div class="empty-mini">Nenhum pedido vinculado a este crédito ainda.</div>`}
