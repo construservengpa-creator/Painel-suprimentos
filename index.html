@@ -13581,6 +13581,33 @@ async function reconciliarVinculosComNotasFiscais(){
   try{
     const pedidosPorNumero = new Map(getPedidosUnicos().map(p=>[String(p.numPedido), p]));
     let algumAtualizado = false;
+    // Previsto acompanha o "Total do pedido" do Sienge enquanto o pedido não
+    // foi concluído (ex.: pedido alterado de R$ 72.345 para R$ 77.820 depois
+    // de vinculado). Pedido dividido entre créditos: a diferença vai para a
+    // parte do crédito mais novo. Pago antecipado não muda (vale o pago).
+    const porPedido = new Map();
+    vinculosCredito.filter(v=>v.status==='previsto' && !vinculoAntecipado(v)).forEach(v=>{
+      const k = String(v.numPedido);
+      if(!porPedido.has(k)) porPedido.set(k, []);
+      porPedido.get(k).push(v);
+    });
+    for(const [num, lista] of porPedido){
+      const total = totaisPedidoCredito.get(num) || 0;
+      if(!(total > 0)) continue;
+      const pedido = pedidosPorNumero.get(num);
+      if(pedido && pedido.valorTotal > 0 && pedidoEncerradoNoSienge(pedido)) continue;
+      // partes já realizadas do mesmo pedido continuam como estão
+      const outras = vinculosCredito.filter(x=>String(x.numPedido)===num && x.status==='realizado').reduce((t,x)=>t+(x.valorPrevisto||0),0);
+      const atual = lista.reduce((t,x)=>t+(x.valorPrevisto||0),0) + outras;
+      const dif = Math.round((total - atual)*100)/100;
+      if(Math.abs(dif) <= 0.005) continue;
+      const credData = v=>{ const c = creditos.find(cc=>String(cc.id)===String(v.creditoId)); return c || {}; };
+      const alvo = lista.slice().sort((x,y)=>compararCreditosMaisAntigoPrimeiro(credData(x), credData(y))).pop();
+      const novoPrev = Math.round(((alvo.valorPrevisto||0) + dif)*100)/100;
+      if(novoPrev <= 0.005) continue;
+      const ok = await updateVinculoCredito(alvo.id, Object.assign({}, alvo, { valorPrevisto: novoPrev }));
+      if(ok){ alvo.valorPrevisto = novoPrev; algumAtualizado = true; }
+    }
     // Pedido encerrado (totalmente entregue, saldo cancelado ou cancelado):
     // o vínculo vira "realizado" com o valor das notas. Pedido ainda
     // parcialmente atendido: continua "previsto", só atualiza o faturado.
