@@ -12630,8 +12630,9 @@ function vinculoValorEfetivo(v){
 }
 // Faturado do vínculo com o valor integral das notas que estão na base
 // agora, sem esperar a reconciliação regravar valor_realizado (ela só roda
-// para admin/supervisor). Mesma regra da reconciliação: "previsto" segue o
-// valor atual das notas; "realizado" só sobe, nunca desce.
+// para admin/supervisor). Mesma regra da reconciliação: quando o pedido tem
+// notas na base, vale o valor delas (sobe ou desce); o valor gravado só é
+// usado quando o pedido não está na base atual ou ainda não tem nota.
 let _pedidosAtuaisCache = { rows:null, extras:null, map:null };
 function pedidoAtualDoVinculo(numPedido){
   const c = _pedidosAtuaisCache;
@@ -12646,8 +12647,7 @@ function vinculoFaturado(v){
   const gravado = v.valorRealizado||0;
   const ped = pedidoAtualDoVinculo(v.numPedido);
   if(!ped || !(ped.valorTotal > 0)) return gravado;
-  const fat = ped.valorTotal * vinculoFracaoDoPedido(v);
-  return v.status === 'realizado' ? Math.max(gravado, fat) : fat;
+  return ped.valorTotal * vinculoFracaoDoPedido(v);
 }
 // Pedido abatido de vários créditos (um vínculo ativo por crédito): as notas
 // fiscais do pedido são repartidas entre os vínculos na proporção do valor
@@ -13572,8 +13572,9 @@ async function reconciliarVinculosComNotasFiscais(){
   const ehGestor = document.body.classList.contains('is-admin') || document.body.classList.contains('is-supervisor');
   if(!ehGestor || reconciliandoVinculos) return;
   if(!vinculosCredito || !vinculosCredito.length) return;
-  // previstos (aguardando/parciais) e também realizados — estes só têm o valor
-  // corrigido quando aparecem notas novas do mesmo pedido
+  // previstos (aguardando/parciais) e também realizados — o realizado segue
+  // o valor atual das notas do pedido, inclusive para baixo (ex.: valor
+  // digitado errado no vínculo)
   const pendentes = vinculosCredito.filter(v=>v.status==='previsto' || v.status==='realizado');
   if(!pendentes.length) return;
   reconciliandoVinculos = true;
@@ -13590,7 +13591,7 @@ async function reconciliarVinculosComNotasFiscais(){
       const fat = Math.round(pedido.valorTotal * vinculoFracaoDoPedido(v) * 100) / 100;
       let novo = null;
       if(v.status==='realizado'){
-        if(fat - (v.valorRealizado||0) > 0.005) novo = { valorRealizado: fat };
+        if(Math.abs(fat - (v.valorRealizado||0)) > 0.005) novo = { valorRealizado: fat };
       } else if(pedidoEncerradoNoSienge(pedido)) novo = { valorRealizado: fat, status: 'realizado' };
       else if(Math.abs((v.valorRealizado||0) - fat) > 0.005) novo = { valorRealizado: fat };
       if(!novo) continue;
@@ -13806,9 +13807,13 @@ function renderPedidoSearchResults(){
 }
 
 // Valor a abater sugerido ao escolher o pedido: o total do pedido (relatório
-// "Acompanhamento de Pedidos"); sem ele, a soma das notas já emitidas.
+// "Acompanhamento de Pedidos"); sem ele, a soma das notas já emitidas. Pedido
+// já encerrado no Sienge (entregue, saldo cancelado ou cancelado) não vai
+// faturar mais nada: vale só o que tem nota.
 function valorSugeridoPedido(p){
-  return p ? (p.totalPedido > 0 ? p.totalPedido : (p.valorTotal || 0)) : 0;
+  if(!p) return 0;
+  if(p.valorTotal > 0 && pedidoEncerradoNoSienge(p)) return p.valorTotal;
+  return p.totalPedido > 0 ? p.totalPedido : (p.valorTotal || 0);
 }
 // Pedido digitado em vez de escolhido na lista: ao sair do campo, preenche o
 // valor se ele ainda estiver vazio.
@@ -14627,12 +14632,18 @@ async function addVinculoCredito(){
   // ainda não tem.
   let status, valorPrevisto, valorRealizado;
   const vinculoAtual = editingVinculoId ? vinculosCredito.find(vv=>String(vv.id)===String(editingVinculoId)) : null;
+  // O valor digitado é sempre a parte do pedido prevista neste crédito; o
+  // realizado vem das notas fiscais do pedido (a reconciliação, chamada logo
+  // após gravar, reparte as notas entre os créditos do pedido). Antes, editar
+  // um vínculo realizado gravava o valor digitado como realizado, mesmo sem
+  // nota que o justificasse.
+  const notasDoPedido = pedido && pedido.valorTotal > 0 ? pedido.valorTotal : 0;
   if(vinculoAtual){
     status = vinculoAtual.status;
-    valorPrevisto = status==='realizado' ? vinculoAtual.valorPrevisto : valor;
-    valorRealizado = status==='realizado' ? valor : vinculoAtual.valorRealizado;
-  } else if(pedido && pedido.valorTotal > 0){
-    status = 'realizado'; valorPrevisto = valor; valorRealizado = valor;
+    valorPrevisto = valor;
+    valorRealizado = status==='realizado' && notasDoPedido ? Math.min(valor, notasDoPedido) : vinculoAtual.valorRealizado;
+  } else if(notasDoPedido){
+    status = 'realizado'; valorPrevisto = valor; valorRealizado = Math.min(valor, notasDoPedido);
   } else {
     status = 'previsto'; valorPrevisto = valor; valorRealizado = 0;
   }
@@ -14673,13 +14684,14 @@ async function addVinculoCredito(){
       gravados++;
     }
     if(!ok && gravados) alert(`Atenção: o pedido foi gravado em só ${gravados} de ${partesGravar.length} créditos. Confira em "Pedidos já vinculados".`);
-    if(gravados){ cancelEditVinculo(); await loadVinculosCredito(); renderCreditos(); }
+    if(gravados){ cancelEditVinculo(); await loadVinculosCredito(); await reconciliarVinculosComNotasFiscais(); renderCreditos(); }
     return;
   }
   ok = editingVinculoId ? await updateVinculoCredito(editingVinculoId, payload) : await insertVinculoCredito(payload);
   if(ok){
     cancelEditVinculo();
     await loadVinculosCredito();
+    await reconciliarVinculosComNotasFiscais();
     renderCreditos();
   }
 }
