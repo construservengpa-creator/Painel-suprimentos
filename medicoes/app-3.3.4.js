@@ -5445,9 +5445,10 @@ function phRot(id,rot){const h=$(id);if(!h)return;const p=String(rot||'').split(
   if(id==='sup-titulo'){const s=$('sup-sub');if(s){s.textContent=so?'':SUP_SUBS[SUP_ABA]||SUP_SUBS.reg;s.hidden=so}}}
 // topo do celular: o nome da página no lugar de "CAP-Refeições" (e a seção / o restaurante embaixo)
 function topoCel(p){const h=document.querySelector('.topbar .brand h1');if(!h)return;let s=h.parentNode.querySelector('.brand-sub');
-  if(!s){s=document.createElement('span');s.className='brand-sub';h.parentNode.appendChild(s)}
+  // v3.3.4: no celular a linha da seção (ex.: "Administrativo") é tocável e volta para a primeira tela da seção
+  if(!s){s=document.createElement('button');s.type='button';s.className='brand-sub';s.onclick=e=>{e.stopPropagation();migalhaVoltar()};h.parentNode.appendChild(s)}
   let t=p.length?p[p.length-1]:'CAP-Refeições',sub=p.length>1?p[0]:'';if(PAGE==='rest'){t='Restaurante';sub=''}   // v3.0.2: sem o nome do restaurante
-  h.textContent=t;s.textContent=sub;s.hidden=!sub;try{jgLogos()}catch(e){}}
+  h.textContent=t;s.textContent=sub;s.hidden=!sub;s.title=sub?'Voltar para '+sub:'';try{jgLogos()}catch(e){}}
 
 // ---- Administrativo › Registros: tabela (v3.0.3: sem os indicadores)
 let SUP_ULT=[];
