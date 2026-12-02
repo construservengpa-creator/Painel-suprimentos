@@ -208,14 +208,16 @@ grant execute on function public.acesso_pode(text, text) to authenticated;
 -- ---------------------------------------------------------------------
 -- 5. Sincronização com o cadastro próprio das aplicações deste projeto
 -- ---------------------------------------------------------------------
--- obras da consulta de créditos no Painel (null = todas; ver creditos_consulta_obras.sql)
+-- obras da consulta de créditos e módulos do Painel (null = vale o papel; ver painel_modulos.sql)
 alter table public.perfis add column if not exists creditos_obras text[];
+alter table public.perfis add column if not exists modulos text[];
 create or replace function private.acesso_revogar(p_app text, p_conta uuid) returns void
 language plpgsql security definer set search_path = public as $$
 begin
   if p_app = 'suprimentos' then
     update public.perfis set is_admin = false, is_supervisor = false, is_operador = false, is_operador_avancado = false,
-      is_convidado = true, jarvis_liberado = false, creditos_consulta = false, creditos_obras = null where id = p_conta;
+      is_convidado = true, jarvis_liberado = false, creditos_consulta = false, creditos_obras = null,
+      modulos = '{}'::text[] where id = p_conta;
   elsif p_app = 'validador-email' then
     delete from public.validador_email_acesso where user_id = p_conta;
   elsif p_app = 'refeicoes' and to_regclass('medicoes.usuarios') is not null then
@@ -230,7 +232,7 @@ language plpgsql security definer set search_path = public as $$
 declare
   ua record; u record; ef jsonb; perms text[]; ok boolean;
   v_admin boolean; v_sup boolean; v_opav boolean; v_op boolean; v_conv boolean; v_jarvis boolean; v_cred boolean;
-  v_cred_obras text[];
+  v_cred_obras text[]; v_modulos text[];
   refs jsonb; d jsonb;
 begin
   if coalesce(current_setting('central.importando', true), '') = '1' then return 'importando'; end if;
@@ -251,17 +253,22 @@ begin
     v_conv   := not (v_admin or v_sup or v_opav or v_op);
     v_jarvis := v_admin or 'painel.jarvis' = any(perms);
     v_cred   := not (v_admin or v_sup) and 'painel.creditos.consulta' = any(perms);
+    -- módulos: os painel.mod.* do perfil; perfil sem nenhum = vale o papel (null)
+    v_modulos := case when exists (select 1 from unnest(perms) x where x like 'painel.mod.%')
+                      then array(select substr(x, 12) from unnest(perms) x where x like 'painel.mod.%')
+                      when not ok then '{}'::text[]
+                      else null end;
     -- obras da consulta de créditos: código da obra (ou o vínculo no Suprimentos); null = todas
     v_cred_obras := case when ua.todas_obras then null else
       array(select distinct coalesce(nullif(btrim(o->>'ref'), ''), nullif(btrim(o->>'codigo'), ''))
               from jsonb_array_elements(ef->'obras') o
              where coalesce(nullif(btrim(o->>'ref'), ''), nullif(btrim(o->>'codigo'), '')) is not null) end;
-    insert into public.perfis as p (id, nome, is_admin, is_supervisor, is_operador, is_operador_avancado, is_convidado, jarvis_liberado, creditos_consulta, creditos_obras)
-    values (ua.conta_id, u.nome, v_admin, v_sup, v_op, v_opav, v_conv, v_jarvis, v_cred, v_cred_obras)
+    insert into public.perfis as p (id, nome, is_admin, is_supervisor, is_operador, is_operador_avancado, is_convidado, jarvis_liberado, creditos_consulta, creditos_obras, modulos)
+    values (ua.conta_id, u.nome, v_admin, v_sup, v_op, v_opav, v_conv, v_jarvis, v_cred, v_cred_obras, v_modulos)
     on conflict (id) do update set nome = excluded.nome, is_admin = excluded.is_admin, is_supervisor = excluded.is_supervisor,
       is_operador = excluded.is_operador, is_operador_avancado = excluded.is_operador_avancado,
       is_convidado = excluded.is_convidado, jarvis_liberado = excluded.jarvis_liberado, creditos_consulta = excluded.creditos_consulta,
-      creditos_obras = excluded.creditos_obras;
+      creditos_obras = excluded.creditos_obras, modulos = excluded.modulos;
     return 'ok';
 
   elsif p_app = 'validador-email' then
@@ -461,14 +468,28 @@ on conflict (id) do update set nome = excluded.nome, descricao = excluded.descri
 
 insert into public.acesso_permissoes (app_id, codigo, nome, grupo, ordem) values
   -- Suprimentos (Painel): o papel no Painel sai destas permissões (ver private.acesso_sincronizar)
-  ('suprimentos','painel.suprimentos','Solicitações, pedidos, centros de custo e pedidos sem NF','Consulta',1),
-  ('suprimentos','painel.fluxo','Conformidade do fluxo','Consulta',2),
-  ('suprimentos','painel.criticos','Insumos críticos (entrega e cotação)','Consulta',3),
-  ('suprimentos','painel.cotacoes','Cotação de preços (certame)','Consulta',4),
-  ('suprimentos','painel.contratos','Contratos: lista, agenda, aditivos e medições (sem isto a pessoa é Convidado)','Operação',5),
-  ('suprimentos','painel.cap','Controle de CAP — lançar entregas e devoluções (Operador avançado)','Operação',6),
-  ('suprimentos','painel.creditos','Crédito entre obras, CAP e Financeiro (Supervisor)','Gestão',7),
-  ('suprimentos','painel.creditos.consulta','Crédito entre obras — só consulta (ver, sem lançar nem editar; só das obras liberadas, se não for "todas as obras")','Consulta',11),
+  -- Módulos do menu (ver / editar): a lista vai para perfis.modulos (ver painel_modulos.sql)
+  ('suprimentos','painel.mod.suprimentos','Suprimentos — solicitações, pedidos por centro de custo e pedidos sem NF','Módulos',20),
+  ('suprimentos','painel.mod.fluxo','Conformidade do fluxo','Módulos',21),
+  ('suprimentos','painel.mod.cotacoes','Cotação de preços (certames) — ver','Módulos',22),
+  ('suprimentos','painel.mod.cotacoes.editar','Cotação de preços — abrir e conduzir certames','Módulos',23),
+  ('suprimentos','painel.mod.criticos','Insumos críticos (entrega e cotação) — ver','Módulos',24),
+  ('suprimentos','painel.mod.criticos.editar','Insumos críticos — lançar preços, unificar nomes e entrega em outro centro','Módulos',25),
+  ('suprimentos','painel.mod.cap','Controle de CAP — ver','Módulos',26),
+  ('suprimentos','painel.mod.cap.editar','Controle de CAP — lançar, editar e excluir pedidos, entregas e devoluções','Módulos',27),
+  ('suprimentos','painel.mod.creditos','Crédito entre obras — ver (só das obras liberadas, se não for "todas as obras")','Módulos',28),
+  ('suprimentos','painel.mod.creditos.editar','Crédito entre obras — lançar, vincular pedidos, editar e excluir (todas as obras)','Módulos',29),
+  ('suprimentos','painel.mod.frotas','Frotas (aplicação) — ver','Módulos',30),
+  ('suprimentos','painel.mod.frotas.editar','Frotas — importar apropriações e solicitações','Módulos',31),
+  ('suprimentos','painel.mod.contratos','Contratos — ver lista, agenda, aditivos e medições','Módulos',32),
+  ('suprimentos','painel.mod.contratos.editar','Contratos — importar posições, critérios e aditivos','Módulos',33),
+  ('suprimentos','painel.mod.financeiro','Financeiro (Previsto × Realizado e Contas a pagar) — ver','Módulos',34),
+  ('suprimentos','painel.mod.financeiro.editar','Financeiro — importar contas a pagar e títulos','Módulos',35),
+  -- Papel no Painel (Administração, Jarvis e regras que ainda são por papel)
+  ('suprimentos','painel.contratos','Papel Operador (sem isto e sem outro papel a pessoa é Convidado)','Papel',5),
+  ('suprimentos','painel.cap','Papel Operador avançado','Papel',6),
+  ('suprimentos','painel.creditos','Papel Supervisor','Papel',7),
+  ('suprimentos','painel.creditos.consulta','Consulta de créditos (papel antigo; use o módulo Crédito entre obras)','Papel',11),
   ('suprimentos','painel.jarvis','Jarvis (assistente)','Gestão',8),
   ('suprimentos','painel.importar','Importar e publicar o relatório do Sienge (Administrador)','Administração',9),
   ('suprimentos','painel.usuarios','Gerir usuários e a Central de acessos (Administrador)','Administração',10),
@@ -536,17 +557,17 @@ on conflict (app_id, codigo) do update set nome = excluded.nome, grupo = exclude
 -- perfis iniciais (não sobrescreve perfis já ajustados)
 insert into public.acesso_perfis (app_id, nome, descricao, permissoes, todas_obras) values
   ('suprimentos','Administrador','Tudo, inclusive importar o relatório e gerir acessos',
-    array['painel.suprimentos','painel.fluxo','painel.criticos','painel.cotacoes','painel.contratos','painel.cap','painel.creditos','painel.jarvis','painel.importar','painel.usuarios'], true),
+    array['painel.contratos','painel.cap','painel.creditos','painel.jarvis','painel.importar','painel.usuarios','painel.mod.suprimentos','painel.mod.fluxo','painel.mod.cotacoes','painel.mod.cotacoes.editar','painel.mod.criticos','painel.mod.criticos.editar','painel.mod.cap','painel.mod.cap.editar','painel.mod.creditos','painel.mod.creditos.editar','painel.mod.frotas','painel.mod.frotas.editar','painel.mod.contratos','painel.mod.contratos.editar','painel.mod.financeiro','painel.mod.financeiro.editar'], true),
   ('suprimentos','Supervisor','Gestão: crédito entre obras, CAP e financeiro',
-    array['painel.suprimentos','painel.fluxo','painel.criticos','painel.cotacoes','painel.contratos','painel.cap','painel.creditos','painel.jarvis'], true),
+    array['painel.contratos','painel.cap','painel.creditos','painel.jarvis','painel.mod.suprimentos','painel.mod.fluxo','painel.mod.cotacoes','painel.mod.cotacoes.editar','painel.mod.criticos','painel.mod.criticos.editar','painel.mod.cap','painel.mod.cap.editar','painel.mod.creditos','painel.mod.creditos.editar','painel.mod.frotas','painel.mod.frotas.editar','painel.mod.contratos','painel.mod.contratos.editar','painel.mod.financeiro','painel.mod.financeiro.editar'], true),
   ('suprimentos','Operador avançado','Operação + lançamentos de CAP',
-    array['painel.suprimentos','painel.fluxo','painel.criticos','painel.cotacoes','painel.contratos','painel.cap'], true),
+    array['painel.contratos','painel.cap','painel.mod.suprimentos','painel.mod.fluxo','painel.mod.cotacoes','painel.mod.criticos','painel.mod.cotacoes.editar','painel.mod.criticos.editar','painel.mod.cap','painel.mod.cap.editar','painel.mod.frotas','painel.mod.frotas.editar','painel.mod.contratos'], true),
   ('suprimentos','Operador','Consulta + contratos',
-    array['painel.suprimentos','painel.fluxo','painel.criticos','painel.cotacoes','painel.contratos'], true),
+    array['painel.contratos','painel.mod.suprimentos','painel.mod.fluxo','painel.mod.cotacoes','painel.mod.criticos','painel.mod.cotacoes.editar','painel.mod.criticos.editar','painel.mod.contratos'], true),
   ('suprimentos','Operador + consulta de créditos','Consulta + contratos + ver o Crédito entre obras (sem lançar)',
-    array['painel.suprimentos','painel.fluxo','painel.criticos','painel.cotacoes','painel.creditos.consulta','painel.contratos'], true),
+    array['painel.creditos.consulta','painel.contratos','painel.mod.suprimentos','painel.mod.fluxo','painel.mod.cotacoes','painel.mod.criticos','painel.mod.cotacoes.editar','painel.mod.criticos.editar','painel.mod.creditos','painel.mod.contratos'], true),
   ('suprimentos','Convidado','Só as abas abertas',
-    array['painel.suprimentos','painel.fluxo','painel.criticos','painel.cotacoes'], true),
+    array['painel.mod.suprimentos','painel.mod.fluxo','painel.mod.cotacoes','painel.mod.criticos'], true),
   ('validador-email','Usuário','Usa a triagem do próprio Outlook', array['validador.usar'], true),
   ('notas','Administrador','Administrador do Notas', array['notas.admin','notas.validador'], true),
   ('notas','Supervisor','Supervisor do Notas', array['notas.supervisor'], true),

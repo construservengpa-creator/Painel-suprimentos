@@ -49,7 +49,8 @@
     const m = d.match(/^55(\d{2})(\d{4,5})(\d{4})$/);
     return m ? `(${m[1]}) ${m[2]}-${m[3]}` : (d || '—');
   };
-  const podeLancar = () => { const p = window.PERFIL || {}; return !!(p.logado && (p.isAdmin || p.isSupervisor || p.isOperador || p.isOperadorAvancado)); };
+  // abrir e conduzir certames: módulo Cotação de preços · editar (supabase/painel_modulos.sql)
+  const podeLancar = () => { const p = window.PERFIL || {}; return !!(p.logado && typeof window.moduloPode === 'function' && window.moduloPode('cotacoes', true)); };
   const ehGestor = () => { const p = window.PERFIL || {}; return !!(p.isAdmin || p.isSupervisor); };
   // um certame só pode ser alterado por quem o criou ou por um administrador (o banco aplica a mesma regra)
   const podeEditarCertame = proc => { const P = window.PERFIL || {}; return !!(P.logado && (P.isAdmin || (podeLancar() && proc && proc.criado_por && proc.criado_por === P.id))); };

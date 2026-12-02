@@ -32,6 +32,20 @@ Papel no Painel, calculado a partir das permissões do perfil de Suprimentos:
 | nenhuma das acima | Convidado |
 | `painel.jarvis` | + Jarvis liberado |
 
+Módulos do Painel (`supabase/painel_modulos.sql`): cada módulo do menu tem "ver" e, quando há o que lançar, "editar". As permissões `painel.mod.*` do perfil viram a lista `perfis.modulos`; o menu, as telas e as regras do banco seguem essa lista. Perfil sem nenhuma `painel.mod.*` = vale o papel acima (como era antes). Administrador vê e edita tudo.
+
+| Módulo | Ver | Editar |
+|---|---|---|
+| Suprimentos (solicitações, pedidos, sem NF) | `painel.mod.suprimentos` | — |
+| Conformidade do fluxo | `painel.mod.fluxo` | — |
+| Cotação de preços (certames) | `painel.mod.cotacoes` | `painel.mod.cotacoes.editar` |
+| Insumos críticos | `painel.mod.criticos` | `painel.mod.criticos.editar` |
+| Controle de CAP | `painel.mod.cap` | `painel.mod.cap.editar` |
+| Crédito entre obras | `painel.mod.creditos` (só obras liberadas) | `painel.mod.creditos.editar` (todas) |
+| Frotas | `painel.mod.frotas` | `painel.mod.frotas.editar` |
+| Contratos | `painel.mod.contratos` | `painel.mod.contratos.editar` |
+| Financeiro | `painel.mod.financeiro` | `painel.mod.financeiro.editar` |
+
 Papel no Estoque, calculado a partir das permissões do perfil de Estoque:
 
 | Tem a permissão | Vira |

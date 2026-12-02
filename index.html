@@ -679,24 +679,59 @@
      ============================================================ */
   window.TEMAS_PAINEL = {
     geral:'Geral', suprimentos:'Suprimentos', fluxo:'Conformidade do fluxo', criticos:'Insumos críticos',
-    cotacoes:'Cotações', contratos:'Contratos', cap:'CAP', creditos:'Crédito entre obras'
+    cotacoes:'Cotações', contratos:'Contratos', cap:'CAP', creditos:'Crédito entre obras',
+    frotas:'Frotas', financeiro:'Financeiro'
   };
   window.TEMA_DA_ABA = {
     overview:'suprimentos', compradores:'suprimentos', certames:'cotacoes', centros:'suprimentos', semnf:'suprimentos', fluxo:'fluxo',
-    prazoinsumos:'criticos', cotacoes:'cotacoes', 'creditos-dashboard':'creditos', creditos:'creditos', 'creditos-cap':'cap',
+    prazoinsumos:'criticos', cotacoes:'criticos', 'creditos-dashboard':'creditos', creditos:'creditos', 'creditos-cap':'cap',
     'contratos-geral':'contratos', 'contratos-lista':'contratos', 'contratos-agenda':'contratos',
-    'contratos-aditivos':'contratos', 'contratos-medicoes':'contratos', 'contratos-importar':'contratos', admin:'geral', acessos:'geral'
+    'contratos-aditivos':'contratos', 'contratos-medicoes':'contratos', 'contratos-importar':'contratos',
+    frotas:'frotas', consumo:'frotas', pxr:'financeiro', cpg:'financeiro', admin:'geral', acessos:'geral'
   };
+  /* Acesso por módulo (supabase/painel_modulos.sql): cada módulo do menu
+     tem "ver" e, quando há o que lançar, "editar" (ex.: 'cap', 'cap.editar').
+     perfis.modulos vem da Central de acessos; vazio (null) = vale o papel,
+     com a mesma regra de private.modulos_do_papel no banco. */
+  window.MODULOS_PAINEL = ['suprimentos','fluxo','cotacoes','criticos','cap','creditos','frotas','contratos','financeiro'];
+  const MODULOS_ABERTOS = ['suprimentos','fluxo','cotacoes','criticos'];   // sem login / sem perfil
+  window.modulosDoPapel = function(p){
+    if(!p.logado) return MODULOS_ABERTOS.slice();
+    if(p.isAdmin) return window.MODULOS_PAINEL.reduce((a,m)=>a.concat([m, m+'.editar']), []);
+    const gestor = p.isSupervisor, m = MODULOS_ABERTOS.slice();
+    if(gestor || p.isOperador || p.isOperadorAvancado) m.push('cotacoes.editar','criticos.editar');
+    if(gestor || p.isOperadorAvancado) m.push('cap','cap.editar','frotas','frotas.editar');
+    if(gestor) m.push('creditos','creditos.editar','financeiro','financeiro.editar','contratos.editar');
+    else if(p.creditosConsulta) m.push('creditos');
+    if(gestor || !p.isConvidado) m.push('contratos');
+    return m;
+  };
+  window.moduloPode = function(modulo, editar){
+    const lista = window.PERFIL.modulos || [];
+    return editar ? lista.includes(modulo+'.editar') : (lista.includes(modulo) || lista.includes(modulo+'.editar'));
+  };
+  // aba liberada? (abas "geral", como Administração, seguem as regras próprias delas)
+  window.abaLiberada = function(aba){
+    const tema = window.TEMA_DA_ABA[aba];
+    return !tema || tema === 'geral' || window.moduloPode(tema);
+  };
+  // classes que escondem o que o módulo não libera: .mod-X-only (ver) e
+  // .mod-X-editar-only (lançar/editar); .sem-mod-X-editar-only é o aviso de "sem permissão"
+  (function(){
+    const css = window.MODULOS_PAINEL.map(m =>
+      `body:not(.mod-${m}) .mod-${m}-only, body:not(.mod-${m}-editar) .mod-${m}-editar-only, `+
+      `body:not(.is-logged) .sem-mod-${m}-editar-only, body.mod-${m}-editar .sem-mod-${m}-editar-only{display:none !important;}`).join('\n')
+      + '\nnav.tabs .mod-off{display:none !important;}';
+    const st = document.createElement('style'); st.id = 'css-modulos'; st.textContent = css;
+    document.head.appendChild(st);
+  })();
   window.PERFIL = { logado:false, id:null, nome:'', isAdmin:false, isSupervisor:false, isOperador:false,
-                    isOperadorAvancado:false, isConvidado:false, jarvisLiberado:false, creditosConsulta:false, schemaNovo:true };
+                    isOperadorAvancado:false, isConvidado:false, jarvisLiberado:false, creditosConsulta:false, schemaNovo:true,
+                    modulos:['suprimentos','fluxo','cotacoes','criticos'] };
   window.temaLiberado = function(tema){
     const p = window.PERFIL;
     if(!p.logado || !Object.prototype.hasOwnProperty.call(window.TEMAS_PAINEL, tema)) return false;
-    const gestor = p.isAdmin || p.isSupervisor;
-    if(tema === 'contratos') return !p.isConvidado;
-    if(tema === 'cap') return gestor || p.isOperadorAvancado;
-    if(tema === 'creditos') return gestor || !!p.creditosConsulta;
-    return true;
+    return tema === 'geral' || window.moduloPode(tema);
   };
   window.temasLiberados = function(){ return Object.keys(window.TEMAS_PAINEL).filter(window.temaLiberado); };
   window.temaDaAbaAtiva = function(){
@@ -996,51 +1031,9 @@ body.is-admin .logged-non-admin-only{ display:none !important; }
 body:not(.is-logged) .logged-non-admin-only{ display:none !important; }
 .anon-only{ display:block; }
 body.is-logged .anon-only{ display:none !important; }
-/* Controle de Crédito: visível para admin e supervisor (ambos podem lançar
-   crédito e vincular pedido); exclusão continua restrita a admin via .admin-only. */
-.gestor-credito-only{ display:none !important; }
-body.is-admin .gestor-credito-only, body.is-supervisor .gestor-credito-only{ display:inline-block !important; }
-body.is-admin .section.gestor-credito-only, body.is-supervisor .section.gestor-credito-only{ display:block !important; }
-.logged-non-gestor-only{ display:block; }
-body.is-admin .logged-non-gestor-only, body.is-supervisor .logged-non-gestor-only{ display:none !important; }
-body:not(.is-logged) .logged-non-gestor-only{ display:none !important; }
-/* Cotação de Insumos Críticos: lançar preço é liberado para admin,
-   supervisor ou operador — um visitante logado (sem nenhum desses papéis)
-   só tem leitura, igual a um visitante anônimo. */
-.pode-lancar-cotacao-only{ display:none !important; }
-body.is-admin .pode-lancar-cotacao-only, body.is-supervisor .pode-lancar-cotacao-only, body.is-operador .pode-lancar-cotacao-only, body.is-operador-avancado .pode-lancar-cotacao-only{ display:block !important; }
-/* Dentro das ações de linha do CAP, o botão fica ao lado de outros botões
-   (editar, excluir) — precisa continuar inline-block, não ocupar a linha
-   toda como o padrão acima faz para os cards de formulário. */
-body.is-admin #tab-creditos-cap .row-actions .pode-lancar-cotacao-only,
-body.is-supervisor #tab-creditos-cap .row-actions .pode-lancar-cotacao-only,
-body.is-operador #tab-creditos-cap .row-actions .pode-lancar-cotacao-only{ display:inline-block !important; }
-/* Edição de preço já lançado na Cotação: admin, supervisor ou operador
-   avançado (operador comum só lança). Fica nas ações da linha, ao lado do
-   botão de excluir, por isso inline-block. */
-.pode-editar-cotacao-only{ display:none !important; }
-body.is-admin .pode-editar-cotacao-only, body.is-supervisor .pode-editar-cotacao-only, body.is-operador-avancado .pode-editar-cotacao-only{ display:inline-block !important; }
-.logged-non-lancador-only{ display:none; }
-body.is-logged:not(.is-admin):not(.is-supervisor):not(.is-operador):not(.is-operador-avancado) .logged-non-lancador-only{ display:block !important; }
-/* Botão "Controle de CAP" (submenu Suprimentos › Insumos críticos): só aparece pra quem tem CAP
-   mas não é gestor (só operador avançado) — pra essa pessoa, o menu
-   "Controle de Crédito" (com o resumo misto e "Crédito entre Obras",
-   que ela não vê) fica escondido, e o CAP vai direto como item do
-   menu, sem submenu nem resumo intermediário. Operador comum não tem
-   acesso ao CAP. Admin/supervisor continuam vendo o CAP dentro do menu
-   "Controle de Crédito" (.gestor-credito-only), então não precisam
-   também deste botão avulso. */
-/* Frotas (Apropriação e Aplicação): mesma regra do Controle de CAP —
-   admin, supervisor ou operador avançado (temaLiberado('cap')). No
-   servidor, a tabela consumo_apropriacoes usa private.tema_liberado(…,'cap'). */
-body:not(.is-admin):not(.is-supervisor):not(.is-operador-avancado) .frotas-acesso{ display:none !important; }
-.cap-standalone-only{ display:none !important; }
-body.is-operador-avancado:not(.is-admin):not(.is-supervisor) .cap-standalone-only{ display:inline-block !important; }
-.pode-lancar-cap-only{ display:none !important; }
-body.is-admin .pode-lancar-cap-only, body.is-supervisor .pode-lancar-cap-only, body.is-operador-avancado .pode-lancar-cap-only{ display:block !important; }
-body.is-admin #tab-creditos-cap .row-actions .pode-lancar-cap-only,
-body.is-supervisor #tab-creditos-cap .row-actions .pode-lancar-cap-only,
-body.is-operador-avancado #tab-creditos-cap .row-actions .pode-lancar-cap-only{ display:inline-block !important; }
+/* Lançar/editar e telas de cada módulo do menu: classes .mod-X-only,
+   .mod-X-editar-only e .sem-mod-X-editar-only, geradas junto de
+   window.MODULOS_PAINEL (acesso por módulo, supabase/painel_modulos.sql). */
 .file-drop{
   position:relative;
   display:flex;
@@ -2764,14 +2757,11 @@ table.data.pxr-tbl tr.cpg-cls.on td{background:var(--asphalt-3);}
 @media (max-width:1000px){.ctr-grid2{grid-template-columns:1fr;}}
 @media (max-width:640px){.ctr-dl{grid-template-columns:110px 1fr;}.ctr-frm{grid-template-columns:1fr;}}
 @media print{.ctr-drawer,.ctr-scrim{display:none;}}
-.logged-non-gestor{display:none;}
-body.is-logged:not(.is-admin):not(.is-supervisor) .logged-non-gestor{display:block;}
 
 table.data.ctr-tbl tr.ctr-agday td{background:var(--asphalt-3);font:600 12px var(--font-mono);color:var(--yellow);text-transform:capitalize;padding:7px 12px;cursor:default;}
 table.data.ctr-tbl tr.ctr-agday td span{color:var(--text-dim);font-weight:400;text-transform:none;margin-left:6px;}
 .ctr-lote{margin-bottom:16px;}
-body.is-admin .ctr-lote.gestor-credito-only,body.is-supervisor .ctr-lote.gestor-credito-only{display:block !important;}
-body.is-admin .ctr-lote.gestor-credito-only[hidden],body.is-supervisor .ctr-lote.gestor-credito-only[hidden]{display:none !important;}
+.ctr-lote[hidden]{display:none !important;}
 
 .ctr-frm label.ctr-chk{display:flex;flex-direction:row;align-items:center;gap:8px;color:var(--text);font-size:13px;}
 .ctr-frm label.ctr-chk input{width:auto;}
@@ -3365,14 +3355,6 @@ nav.tabs.sidebar .nav-sec.fechada .nav-sec-caret{ transform:rotate(-90deg); }
   /* a tela aberta continua à mostra mesmo com a seção recolhida */
   nav.tabs.sidebar .nav-sec.fechada > .tab-btn.active{ display:flex !important; }
 }
-/* itens de gestor no menu: mesma disposição dos demais (a regra geral os deixa inline-block) */
-body.is-admin nav.tabs .tab-btn.gestor-credito-only, body.is-supervisor nav.tabs .tab-btn.gestor-credito-only{ display:flex !important; }
-body.is-operador-avancado:not(.is-admin):not(.is-supervisor) nav.tabs .tab-btn.cap-standalone-only{ display:flex !important; }
-body.is-admin nav.tabs .nav-sub-title.gestor-credito-only, body.is-supervisor nav.tabs .nav-sub-title.gestor-credito-only{ display:flex !important; }
-/* só consulta do crédito: abre a visão geral e a lista de créditos; lançar/editar seguem em .gestor-credito-only */
-body.ver-creditos nav.tabs .tab-btn.ver-creditos-only, body.ver-creditos nav.tabs .nav-sub-title.ver-creditos-only{ display:flex !important; }
-body.ver-creditos .section.ver-creditos-only, body.ver-creditos div.ver-creditos-only{ display:block !important; }
-body.ver-creditos:not(.is-admin):not(.is-supervisor):not(.is-operador-avancado) .cap-dash-card{ display:none !important; }
 .shell.collapsed .nav-sub-title{ display:none; }
 /* no celular o submenu vira uma faixa horizontal: os subtítulos sairiam no meio dos itens */
 @media (max-width:860px){ nav.tabs.sidebar .nav-sec > .nav-sub-title.nav-sub-title{ display:none !important; } nav.tabs.sidebar .nav-sec{ display:contents; } }
@@ -3578,51 +3560,51 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
       <div class="nav-submenu">
         <div class="nav-sec" data-sec="pedidos">
           <button type="button" class="nav-sub-title" aria-expanded="true"><span>Solicitações / Pedidos</span><svg class="nav-sec-caret" viewBox="0 0 10 6" width="10" height="6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-          <button class="tab-btn" data-tab="compradores"><span class="tab-label">Solicitações por Comprador</span> <span class="count-pill" id="countSolic">0</span></button>
-          <button class="tab-btn" data-tab="centros"><span class="tab-label">Pedidos por Centro de Custo</span> <span class="count-pill" id="countPed">0</span></button>
-          <button class="tab-btn" data-tab="semnf"><span class="tab-label">Pedidos sem Nota Fiscal</span> <span class="count-pill" id="countSemNF">0</span></button>
-          <button class="tab-btn" data-tab="fluxo"><span class="tab-label">Conformidade do Fluxo</span> <span class="count-pill" id="countFluxo">0</span></button>
+          <button class="tab-btn" data-mod="suprimentos" data-tab="compradores"><span class="tab-label">Solicitações por Comprador</span> <span class="count-pill" id="countSolic">0</span></button>
+          <button class="tab-btn" data-mod="suprimentos" data-tab="centros"><span class="tab-label">Pedidos por Centro de Custo</span> <span class="count-pill" id="countPed">0</span></button>
+          <button class="tab-btn" data-mod="suprimentos" data-tab="semnf"><span class="tab-label">Pedidos sem Nota Fiscal</span> <span class="count-pill" id="countSemNF">0</span></button>
+          <button class="tab-btn" data-mod="fluxo" data-tab="fluxo"><span class="tab-label">Conformidade do Fluxo</span> <span class="count-pill" id="countFluxo">0</span></button>
         </div>
         <div class="nav-sec" data-sec="cotacao">
           <button type="button" class="nav-sub-title" aria-expanded="true"><span>Cotação de preços</span><svg class="nav-sec-caret" viewBox="0 0 10 6" width="10" height="6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-          <button class="tab-btn" data-tab="certames"><span class="tab-label">Certames de Cotação</span> <span class="count-pill" id="countCertames">0</span></button>
+          <button class="tab-btn" data-mod="cotacoes" data-tab="certames"><span class="tab-label">Certames de Cotação</span> <span class="count-pill" id="countCertames">0</span></button>
         </div>
         <div class="nav-sec" data-sec="criticos">
           <button type="button" class="nav-sub-title" aria-expanded="true"><span>Insumos críticos</span><svg class="nav-sec-caret" viewBox="0 0 10 6" width="10" height="6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-          <button class="tab-btn" data-tab="prazoinsumos"><span class="tab-label">Entrega de Insumos Críticos</span> <span class="count-pill" id="countPrazoInsumos">0</span></button>
-          <button class="tab-btn" data-tab="cotacoes"><span class="tab-label">Cotação de Insumos Críticos</span></button>
-          <!-- operador avançado (sem acesso ao Controle de crédito): o CAP vai aqui, entre os insumos críticos -->
-          <button class="tab-btn cap-standalone-only" data-tab="creditos-cap"><span class="tab-label">Controle de CAP</span></button>
+          <button class="tab-btn" data-mod="criticos" data-tab="prazoinsumos"><span class="tab-label">Entrega de Insumos Críticos</span> <span class="count-pill" id="countPrazoInsumos">0</span></button>
+          <button class="tab-btn" data-mod="criticos" data-tab="cotacoes"><span class="tab-label">Cotação de Insumos Críticos</span></button>
+          <!-- quem tem o CAP mas não o Crédito entre obras: o CAP vai aqui, entre os insumos críticos -->
+          <button class="tab-btn" data-mod="cap" data-mod-sem="creditos" data-tab="creditos-cap"><span class="tab-label">Controle de CAP</span></button>
         </div>
         <div class="nav-sec" data-sec="credito">
-          <button type="button" class="nav-sub-title gestor-credito-only ver-creditos-only" aria-expanded="true"><span>Controle de crédito</span><svg class="nav-sec-caret" viewBox="0 0 10 6" width="10" height="6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-          <button class="tab-btn gestor-credito-only ver-creditos-only" data-tab="creditos-dashboard"><span class="tab-label">Visão geral do crédito</span></button>
-          <button class="tab-btn gestor-credito-only ver-creditos-only" data-tab="creditos"><span class="tab-label">Crédito entre Obras</span></button>
-          <button class="tab-btn gestor-credito-only" data-tab="creditos-cap"><span class="tab-label">CAP</span></button>
+          <button type="button" class="nav-sub-title" aria-expanded="true"><span>Controle de crédito</span><svg class="nav-sec-caret" viewBox="0 0 10 6" width="10" height="6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <button class="tab-btn" data-mod="creditos" data-tab="creditos-dashboard"><span class="tab-label">Visão geral do crédito</span></button>
+          <button class="tab-btn" data-mod="creditos" data-tab="creditos"><span class="tab-label">Crédito entre Obras</span></button>
+          <button class="tab-btn" data-mod="cap creditos" data-tab="creditos-cap"><span class="tab-label">CAP</span></button>
         </div>
       </div>
     </div>
-    <div class="nav-group frotas-acesso" data-group="frotas">
+    <div class="nav-group" data-mod="frotas" data-group="frotas">
       <button class="tab-btn nav-group-btn" data-tab="frotas"><span class="tab-icon">🚜</span><span class="tab-label">Frotas</span><span class="nav-caret"><svg viewBox="0 0 10 6" width="10" height="6"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
       <div class="nav-submenu">
-        <button class="tab-btn" data-tab="consumo"><span class="tab-label">Aplicação</span></button>
+        <button class="tab-btn" data-mod="frotas" data-tab="consumo"><span class="tab-label">Aplicação</span></button>
       </div>
     </div>
-    <div class="nav-group ctr-logged" data-group="contratos">
+    <div class="nav-group" data-mod="contratos" data-group="contratos">
       <button class="tab-btn nav-group-btn" data-tab="contratos-geral" title="Contratos"><span class="tab-icon">📑</span><span class="tab-label">Contratos</span><span class="count-pill" id="ctrCountPill" style="display:none">0</span><span class="nav-caret"><svg viewBox="0 0 10 6" width="10" height="6"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
       <div class="nav-submenu">
-        <button class="tab-btn" data-tab="contratos-lista"><span class="tab-label">Lista de contratos</span></button>
-        <button class="tab-btn" data-tab="contratos-agenda"><span class="tab-label">Agenda de medições</span></button>
-        <button class="tab-btn" data-tab="contratos-aditivos"><span class="tab-label">Aditivos</span></button>
-        <button class="tab-btn" data-tab="contratos-medicoes"><span class="tab-label">Medições</span></button>
-        <button class="tab-btn" data-tab="contratos-importar"><span class="tab-label">Importar e regras</span></button>
+        <button class="tab-btn" data-mod="contratos" data-tab="contratos-lista"><span class="tab-label">Lista de contratos</span></button>
+        <button class="tab-btn" data-mod="contratos" data-tab="contratos-agenda"><span class="tab-label">Agenda de medições</span></button>
+        <button class="tab-btn" data-mod="contratos" data-tab="contratos-aditivos"><span class="tab-label">Aditivos</span></button>
+        <button class="tab-btn" data-mod="contratos" data-tab="contratos-medicoes"><span class="tab-label">Medições</span></button>
+        <button class="tab-btn" data-mod="contratos" data-tab="contratos-importar"><span class="tab-label">Importar e regras</span></button>
       </div>
     </div>
-    <div class="nav-group gestor-credito-only" data-group="financeiro">
-      <button class="tab-btn nav-group-btn gestor-credito-only" data-tab="pxr"><span class="tab-icon">💰</span><span class="tab-label">Financeiro</span><span class="nav-caret"><svg viewBox="0 0 10 6" width="10" height="6"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
+    <div class="nav-group" data-mod="financeiro" data-group="financeiro">
+      <button class="tab-btn nav-group-btn" data-tab="pxr"><span class="tab-icon">💰</span><span class="tab-label">Financeiro</span><span class="nav-caret"><svg viewBox="0 0 10 6" width="10" height="6"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
       <div class="nav-submenu">
-        <button class="tab-btn gestor-credito-only" data-tab="pxr"><span class="tab-label">Previsto × Realizado</span></button>
-        <button class="tab-btn gestor-credito-only" data-tab="cpg"><span class="tab-label">Contas a pagar</span></button>
+        <button class="tab-btn" data-mod="financeiro" data-tab="pxr"><span class="tab-label">Previsto × Realizado</span></button>
+        <button class="tab-btn" data-mod="financeiro" data-tab="cpg"><span class="tab-label">Contas a pagar</span></button>
       </div>
     </div>
     <button class="tab-btn" data-tab="admin"><span class="tab-icon">🔐</span><span class="tab-label">Administração</span></button>
@@ -3721,7 +3703,7 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
       <button class="btn small" id="btnCollapseSolic">⤡ Recolher tudo</button>
       <button class="btn small col-vis-btn" data-table="tableSolic" title="Mostrar/ocultar colunas">▦ Colunas</button>
       <button class="btn small" id="btnExportSolic">⬇ Exportar CSV</button>
-      <button class="btn small pode-lancar-cotacao-only" id="btnCotarSolic" title="Abre um novo certame de cotação com as solicitações filtradas já marcadas">🧾 Cotar preços</button>
+      <button class="btn small mod-cotacoes-editar-only" id="btnCotarSolic" title="Abre um novo certame de cotação com as solicitações filtradas já marcadas">🧾 Cotar preços</button>
     </div>
 
     <div class="summary-row" id="compradorSummary"></div>
@@ -4122,10 +4104,10 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
     <div class="form-card anon-only">
       <p class="chart-sub">Faça login (canto superior direito) para lançar um preço. A leitura continua aberta para qualquer visitante.</p>
     </div>
-    <div class="form-card logged-non-lancador-only">
+    <div class="form-card sem-mod-criticos-editar-only">
       <p class="chart-sub">Você está logado, mas seu perfil não tem permissão para lançar preços. Fale com um administrador se precisar dessa permissão.</p>
     </div>
-    <div class="form-card pode-lancar-cotacao-only">
+    <div class="form-card mod-criticos-editar-only">
       <div class="form-grid">
         <div class="form-field"><label>Data</label><input type="date" id="cot-fData"></div>
         <div class="form-field"><label>Fornecedor</label><input type="text" id="cot-fFornecedor" placeholder="Ex.: Agro Silva Ltda" list="cot-dlFornecedor"></div>
@@ -4156,7 +4138,7 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
       <div class="toolbar">
         <input type="text" id="cot-filterInsumo" placeholder="Filtrar por insumo...">
         <span class="count-badge" id="cot-countBadge">0 registros</span>
-        <button class="ghost pode-editar-cotacao-only" id="cot-btnUnificar" type="button" title="Junta nomes diferentes do mesmo insumo, unidade ou localidade (ex.: OLEO DIESEL B S 10 e DIESEL S10)">Unificar nomes</button>
+        <button class="ghost mod-criticos-editar-only" id="cot-btnUnificar" type="button" title="Junta nomes diferentes do mesmo insumo, unidade ou localidade (ex.: OLEO DIESEL B S 10 e DIESEL S10)">Unificar nomes</button>
       </div>
     </div>
     <div class="table-wrap">
@@ -4425,7 +4407,7 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
     </div>
 
     <div class="credito-obras-aviso no-print" hidden style="border:1px solid var(--line);border-left:3px solid var(--gold,var(--yellow));border-radius:8px;padding:10px 14px;font-size:12.5px;line-height:1.5;margin:0 0 14px;"></div>
-    <div class="gestor-credito-only ver-creditos-only creditos-dash-card">
+    <div class="mod-creditos-only creditos-dash-card">
       <div class="creditos-dash-card-head">
         <span class="creditos-dash-card-icon">💳</span>
         <div>
@@ -4437,7 +4419,7 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
       <div id="creditosDashPorEmpresa" style="margin-top:18px;"></div>
     </div>
 
-    <div class="creditos-dash-card cap-dash-card">
+    <div class="creditos-dash-card cap-dash-card mod-cap-only">
       <div class="creditos-dash-card-head">
         <span class="creditos-dash-card-icon">🛢️</span>
         <div>
@@ -4454,9 +4436,9 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
     <div class="credito-obras-aviso no-print" hidden style="border:1px solid var(--line);border-left:3px solid var(--gold,var(--yellow));border-radius:8px;padding:10px 14px;font-size:12.5px;line-height:1.5;margin:0 0 14px;"></div>
     <div class="credito-tabs no-print" role="tablist">
       <button class="credito-tab-btn active" data-ctab="lista" role="tab">Créditos</button>
-      <button class="credito-tab-btn gestor-credito-only" data-ctab="lancar" role="tab">Lançar Crédito</button>
-      <button class="credito-tab-btn gestor-credito-only" data-ctab="vincular" role="tab">Vincular Pedido</button>
-      <button class="credito-tab-btn gestor-credito-only" data-ctab="config" role="tab">Configurações</button>
+      <button class="credito-tab-btn mod-creditos-editar-only" data-ctab="lancar" role="tab">Lançar Crédito</button>
+      <button class="credito-tab-btn mod-creditos-editar-only" data-ctab="vincular" role="tab">Vincular Pedido</button>
+      <button class="credito-tab-btn mod-creditos-editar-only" data-ctab="config" role="tab">Configurações</button>
     </div>
 
     <!-- ---- Sub-aba: Créditos (lista, KPIs, relatório) ---- -->
@@ -4498,7 +4480,7 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
             <span class="count-badge" id="creditoCountBadge">0 créditos</span>
             <button class="ghost no-print" id="credito-btnUnificado" title="Agrupa os créditos do mesmo par credora ← devedora em uma única linha">⧉ Mostrar unificado</button>
             <button class="ghost no-print" id="credito-btnExportExcel">⬇ Exportar Excel</button>
-            <button class="ghost no-print gestor-credito-only" id="credito-btnImportNotas" title="Relatório Acompanhamento de Pedidos do Sienge (PDF ou Excel), com as notas fiscais de cada pedido">⬆ Importar notas do Sienge</button>
+            <button class="ghost no-print mod-creditos-editar-only" id="credito-btnImportNotas" title="Relatório Acompanhamento de Pedidos do Sienge (PDF ou Excel), com as notas fiscais de cada pedido">⬆ Importar notas do Sienge</button>
             <input type="file" id="credito-fileNotas" accept=".pdf,.xlsx,.xls,.csv" style="display:none">
             <button class="ghost no-print" id="credito-btnPrint">🖨 Relatório</button>
           </div>
@@ -4743,7 +4725,7 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
         <label style="display:flex;gap:6px;align-items:center;margin-left:12px;"><input type="checkbox" class="capExibirConcluidos" style="width:auto"> Exibir pedidos concluídos</label>
         <span class="hint" id="pedidosOcultosInfo"></span>
       </div>
-      <button class="btn primary pode-lancar-cap-only" id="btnNovoPedido">+ Novo Pedido de Compra</button>
+      <button class="btn primary mod-cap-editar-only" id="btnNovoPedido">+ Novo Pedido de Compra</button>
     </div>
     <div class="card table-wrap">
       <table>
@@ -4764,7 +4746,7 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
         <select id="filtroObra"><option value="">Todas as obras</option></select>
         <input type="search" id="filtroBusca" placeholder="Buscar NF...">
       </div>
-      <button class="btn primary pode-lancar-cap-only" id="btnNovaEntrega">+ Nova Entrega</button>
+      <button class="btn primary mod-cap-editar-only" id="btnNovaEntrega">+ Nova Entrega</button>
     </div>
     <div class="card table-wrap">
       <table>
@@ -4791,7 +4773,7 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
       <div class="filters">
         <span class="hint">Devoluções ao fornecedor e estornos de entregas</span>
       </div>
-      <button class="btn primary pode-lancar-cap-only" id="btnNovaDevolucao">+ Nova Devolução / Estorno</button>
+      <button class="btn primary mod-cap-editar-only" id="btnNovaDevolucao">+ Nova Devolução / Estorno</button>
     </div>
     <div class="card table-wrap">
       <table>
@@ -5180,11 +5162,11 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
         <div class="ctr-seg" id="ctrSegHor"><button data-h="7">7 dias</button><button data-h="15">15 dias</button><button data-h="30" class="on">30 dias</button><button data-h="60">60 dias</button><button data-h="90">90 dias</button></div>
         <select id="ctrAgResp"><option value="">Todos os responsáveis</option></select>
         <select id="ctrAgOrig"><option value="">Critério cadastrado ou padrão</option><option value="cad">Só cadastrados</option><option value="pad">Só usando o padrão</option></select>
-        <button class="btn small gestor-credito-only" id="ctrLtBtn">Critério em lote</button>
+        <button class="btn small mod-contratos-editar-only" id="ctrLtBtn">Critério em lote</button>
         <button class="btn small" id="ctrAgExp">Exportar Excel</button>
         <span class="ctr-count" id="ctrAgCount"></span>
       </div>
-      <div class="ctr-card gestor-credito-only ctr-lote" id="ctrLote" hidden>
+      <div class="ctr-card mod-contratos-editar-only ctr-lote" id="ctrLote" hidden>
         <header><h3>Aplicar critério em lote</h3><p>Vale para os contratos ativos do filtro atual (empresa, obra, responsável)</p></header>
         <div class="ctr-body ctr-frm" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
           <label>Periodicidade<select id="ctrLtPer"><option>Mensal</option><option>Quinzenal</option><option>Semanal</option></select></label>
@@ -5240,7 +5222,7 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
   <section class="tab-panel" id="tab-contratos-importar">
     <div class="ctr-head"><h2>Importar e regras<span class="ctr-sub">Relatório de contratos do Sienge e limites dos alertas</span></h2></div>
     <div class="ctr-state"></div>
-    <div class="gestor-credito-only section" style="margin-bottom:16px">
+    <div class="mod-contratos-editar-only section" style="margin-bottom:16px">
       <label class="file-drop" id="ctrDrop" style="display:block;position:relative">
         <input type="file" id="ctrFile" accept=".xlsx,.xls">
         <b>Importar relatório de contratos do Sienge</b><br>
@@ -5248,7 +5230,7 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
       </label>
       <div class="ctr-msg" id="ctrImpMsg"></div>
     </div>
-    <p class="ctr-note ctr-logged logged-non-gestor" id="ctrSoGestor">A importação é feita por administradores e supervisores.</p>
+    <p class="ctr-note sem-mod-contratos-editar-only" id="ctrSoGestor">A importação é feita por quem edita Contratos.</p>
     <div class="ctr-card admin-only ctr-notif" style="margin-bottom:16px">
       <header><h3>Notificação por WhatsApp</h3><p>Dias úteis às 07:30: críticos quando houver novidade; segunda-feira, resumo semanal</p></header>
       <div class="ctr-body">
@@ -5323,8 +5305,8 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
   <section class="tab-panel" id="tab-consumo">
     <div class="ctr-head"><h2>Aplicação<span class="ctr-sub">Insumos apropriados em cada equipamento e veículo (Apropriações de Insumos), ligados à solicitação, ao pedido de compra e à nota fiscal</span></h2>
       <div class="pxr-filtros">
-        <label class="btn small primary pxr-arq" title="Relatório &quot;Apropriações de Insumos&quot; do Sienge (.xlsx), um arquivo por obra. Pode escolher vários de uma vez.">Importar apropriações (.xlsx)<input type="file" id="cpaArq" accept=".xlsx,.xls" multiple></label>
-        <label class="btn small pxr-arq" title="Relatório de solicitações do Sienge (.xlsx) com &quot;Observação da solicitação&quot; e &quot;Cód. insumo&quot;: liga cada insumo apropriado à SC e, pelo nº da SC, ao pedido de compra e à nota fiscal do painel">Importar solicitações (.xlsx)<input type="file" id="cpaArqSc" accept=".xlsx,.xls"></label>
+        <label class="btn small primary pxr-arq mod-frotas-editar-only" title="Relatório &quot;Apropriações de Insumos&quot; do Sienge (.xlsx), um arquivo por obra. Pode escolher vários de uma vez.">Importar apropriações (.xlsx)<input type="file" id="cpaArq" accept=".xlsx,.xls" multiple></label>
+        <label class="btn small pxr-arq mod-frotas-editar-only" title="Relatório de solicitações do Sienge (.xlsx) com &quot;Observação da solicitação&quot; e &quot;Cód. insumo&quot;: liga cada insumo apropriado à SC e, pelo nº da SC, ao pedido de compra e à nota fiscal do painel">Importar solicitações (.xlsx)<input type="file" id="cpaArqSc" accept=".xlsx,.xls"></label>
         <button class="btn small" type="button" id="cpaRel" title="Relatório analítico por aplicação, com filtro por tipo de despesa, para imprimir ou exportar em Excel">Relatório analítico</button>
         <button class="btn small" type="button" id="cpaExp">Exportar Excel</button>
       </div>
@@ -5431,7 +5413,7 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
         <label>De <input type="month" id="pxrDe"></label>
         <label>até <input type="month" id="pxrAte"></label>
         <select id="pxrObra" aria-label="Obra"><option value="">Todas as obras</option></select>
-        <label class="btn small pxr-arq" title="Relatório de títulos a pagar por data de vencimento, exportado do Sienge em .csv">Importar contas a pagar<input type="file" id="pxrFinArq" accept=".csv,.txt"></label>
+        <label class="btn small pxr-arq mod-financeiro-editar-only" title="Relatório de títulos a pagar por data de vencimento, exportado do Sienge em .csv">Importar contas a pagar<input type="file" id="pxrFinArq" accept=".csv,.txt"></label>
         <button class="btn small" id="pxrExp">Exportar Excel</button>
       </div>
     </div>
@@ -5492,8 +5474,8 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
         <select id="cpgSit" aria-label="Situação"><option value="">Vencidos e a vencer</option><option value="venc">Só vencidos</option><option value="avencer">Só a vencer</option></select>
         <input type="search" id="cpgBusca" placeholder="Credor ou documento" aria-label="Credor ou documento" style="max-width:200px">
         <label title="Limita as PCT de cada contrato ao saldo que ele ainda pode medir"><input type="checkbox" id="cpgAjuste" checked> Ajustar PCT pelo saldo dos contratos</label>
-        <label class="btn small pxr-arq" title="Relatório de títulos a pagar por data de vencimento, exportado do Sienge em .csv">Importar contas a pagar<input type="file" id="cpgArq" accept=".csv,.txt"></label>
-        <label class="btn small pxr-arq" title="Complemento: relatório de títulos do Sienge (.xlsx, uma linha por título, com empresa, origem, ciência, anexo, observação...)">Importar títulos (complemento)<input type="file" id="cpgArqTit" accept=".xlsx,.xls"></label>
+        <label class="btn small pxr-arq mod-financeiro-editar-only" title="Relatório de títulos a pagar por data de vencimento, exportado do Sienge em .csv">Importar contas a pagar<input type="file" id="cpgArq" accept=".csv,.txt"></label>
+        <label class="btn small pxr-arq mod-financeiro-editar-only" title="Complemento: relatório de títulos do Sienge (.xlsx, uma linha por título, com empresa, origem, ciência, anexo, observação...)">Importar títulos (complemento)<input type="file" id="cpgArqTit" accept=".xlsx,.xls"></label>
         <button class="btn small" id="cpgExp">Exportar Excel</button>
       </div>
     </div>
@@ -9340,7 +9322,7 @@ function renderPiTable(items, container){
     return;
   }
   let html = `<div class="table-scroll"><table class="data"><thead><tr>
-    <th>Origem</th><th>Obra</th><th>Material</th><th>Insumo</th><th>Fornecedor</th><th>Pedido</th><th>Qtd.</th><th>Data prevista</th><th>Status</th><th class="pode-editar-cotacao-only"></th>
+    <th>Origem</th><th>Obra</th><th>Material</th><th>Insumo</th><th>Fornecedor</th><th>Pedido</th><th>Qtd.</th><th>Data prevista</th><th>Status</th><th class="mod-criticos-editar-only"></th>
   </tr></thead><tbody>`;
   items.forEach(it=>{
     html += `<tr class="${rowClass(it.status)}">
@@ -9353,7 +9335,7 @@ function renderPiTable(items, container){
       <td>${esc(it.qtd)} ${esc(it.unidade)}</td>
       <td>${it.data?fmtDate(it.data):'—'}</td>
       <td>${badge(it.status, prazoLabel(it.status,it.data))}</td>
-      <td class="pode-editar-cotacao-only">${botaoEntregaCentro(it)}</td>
+      <td class="mod-criticos-editar-only">${botaoEntregaCentro(it)}</td>
     </tr>`;
   });
   html += `</tbody></table></div>`;
@@ -9364,7 +9346,7 @@ function renderPiTable(items, container){
 function botaoEntregaCentro(it){
   if(!it.chaveEntrega) return '';
   const rotulo = it.obraOriginal ? '↪ alterar' : '↪ outro CC';
-  return ` <button class="cc-add-btn pode-editar-cotacao-only" data-entrega-cc="${esc(it.chaveEntrega)}" title="Registrar que a entrega deste item vai acontecer em outro centro de custo">${rotulo}</button>`;
+  return ` <button class="cc-add-btn mod-criticos-editar-only" data-entrega-cc="${esc(it.chaveEntrega)}" title="Registrar que a entrega deste item vai acontecer em outro centro de custo">${rotulo}</button>`;
 }
 let entregaCentroItem = null;
 function abrirEntregaCentro(chave){
@@ -10226,6 +10208,12 @@ document.querySelectorAll('.tab-btn').forEach(btn=>{
     document.querySelectorAll('.tab-panel').forEach(p=>p.classList.remove('active'));
     btn.classList.add('active');
     var targetTab = btn.getAttribute('data-tab');
+    // cabeçalho de grupo cuja aba própria o perfil não alcança (ex.: Suprimentos
+    // sem o módulo de solicitações): abre a primeira aba liberada do grupo
+    if(window.abaLiberada && !window.abaLiberada(targetTab) && btn.closest('.nav-group')){
+      var alt = window.primeiraAbaLiberada(btn.closest('.nav-group'));
+      if(alt){ targetTab = alt.getAttribute('data-tab'); alt.classList.add('active'); }
+    }
     document.getElementById('tab-'+targetTab).classList.add('active');
     var desenhouAgora = typeof renderAbaSePendente === 'function' && renderAbaSePendente(targetTab);
     if(targetTab === 'creditos-dashboard' && typeof renderCreditosDashboard === 'function') renderCreditosDashboard();
@@ -12088,7 +12076,7 @@ function renderTable(){
         <td>R$ ${fmtMoney(r.frete||0)}</td>
         <td class="price-cell">R$ ${fmtMoney(total)}</td>
         <td class="txt">${esc(r.local)}</td>
-        <td style="white-space:nowrap;"><button class="ghost pode-editar-cotacao-only" data-edit-id="${esc(r.id)}">Editar</button> <button class="danger admin-only" data-id="${esc(r.id)}">Excluir</button></td>
+        <td style="white-space:nowrap;"><button class="ghost mod-criticos-editar-only" data-edit-id="${esc(r.id)}">Editar</button> <button class="danger admin-only" data-id="${esc(r.id)}">Excluir</button></td>
       </tr>`;
     }).join('');
   }
@@ -12847,7 +12835,7 @@ async function enviarAnexosCredito(creditoId, files){
 }
 function anexoChipHtml(a){
   const meta = [fmtTamanhoArquivo(a.tamanho), a.enviadoEm ? `enviado em ${fmtBRDate(String(a.enviadoEm).slice(0,10))}` : ''].filter(Boolean).join(' · ');
-  return `<span class="cr-anexo-chip">📎 <a data-abrir-anexo="${a.id}" title="${esc(a.nome)}${meta?` (${esc(meta)})`:''} — abrir em nova aba">${esc(a.nome)}</a><button class="credito-toggle no-print" data-baixar-anexo="${a.id}" title="Baixar">⬇</button><button class="credito-toggle gestor-credito-only no-print" data-del-anexo="${a.id}" title="Excluir anexo">✕</button></span>`;
+  return `<span class="cr-anexo-chip">📎 <a data-abrir-anexo="${a.id}" title="${esc(a.nome)}${meta?` (${esc(meta)})`:''} — abrir em nova aba">${esc(a.nome)}</a><button class="credito-toggle no-print" data-baixar-anexo="${a.id}" title="Baixar">⬇</button><button class="credito-toggle mod-creditos-editar-only no-print" data-del-anexo="${a.id}" title="Excluir anexo">✕</button></span>`;
 }
 function ligarAcoesAnexos(root){
   root.querySelectorAll('[data-abrir-anexo]').forEach(a=>a.addEventListener('click', ()=> abrirAnexoCredito(a.getAttribute('data-abrir-anexo'))));
@@ -13571,7 +13559,7 @@ let reconciliandoVinculos = false;
 // essa atualização — para os demais, a leitura acontece normal, só a
 // escrita fica pulada (RLS bloquearia mesmo).
 async function reconciliarVinculosComNotasFiscais(){
-  const ehGestor = document.body.classList.contains('is-admin') || document.body.classList.contains('is-supervisor');
+  const ehGestor = typeof window.moduloPode === 'function' && window.moduloPode('creditos', true);
   if(!ehGestor || reconciliandoVinculos) return;
   if(!vinculosCredito || !vinculosCredito.length) return;
   // previstos (aguardando/parciais) e também realizados — o realizado segue
@@ -14009,7 +13997,7 @@ function renderCreditos(){
       </td>
       <td><span class="saldo-pill ${saldo>0.005?'pos':'zero'}">R$ ${fmtMoney(saldo)}</span><span class="cr-sub">${pctTxt(Math.max(0,saldo),c.valorTotal)} do crédito</span>${trTx.para.map(x=>`<span class="cr-sub" title="Os pedidos vinculados passaram do valor deste crédito; o excedente foi abatido do crédito seguinte do mesmo credor e obra">R$ ${fmtMoney(x.valor)} excedente → ${esc(x.nome)}</span>`).join('')}${trTx.de.map(x=>`<span class="cr-sub" title="Excedente de um crédito anterior do mesmo credor e obra, abatido deste">inclui R$ ${fmtMoney(x.valor)} excedente de ${esc(x.nome)}</span>`).join('')}</td>
       <td>${c.dataDisponibilidade?fmtBRDate(c.dataDisponibilidade):'—'}</td>
-      <td class="no-print cr-acoes">${anexosCreditoDisponivel ? `<button class="ghost gestor-credito-only" data-anexar-credito="${c.id}" title="Anexar o relatório/documento de origem do crédito (PDF, planilha, imagem... até 20 MB)" ${enviando?'disabled':''}>${enviando?'Enviando…':'📎 Anexar'}</button> ` : ''}<button class="ghost gestor-credito-only" data-edit-credito="${c.id}">Editar</button> <button class="danger gestor-credito-only" data-del-credito="${c.id}">Excluir</button></td>
+      <td class="no-print cr-acoes">${anexosCreditoDisponivel ? `<button class="ghost mod-creditos-editar-only" data-anexar-credito="${c.id}" title="Anexar o relatório/documento de origem do crédito (PDF, planilha, imagem... até 20 MB)" ${enviando?'disabled':''}>${enviando?'Enviando…':'📎 Anexar'}</button> ` : ''}<button class="ghost mod-creditos-editar-only" data-edit-credito="${c.id}">Editar</button> <button class="danger mod-creditos-editar-only" data-del-credito="${c.id}">Excluir</button></td>
     </tr>`;
     // ---- detalhe: pedidos vinculados ----
     let tPrev=0,tFat=0,tRes=0,tEf=0,tNf=0;
@@ -14041,7 +14029,7 @@ function renderCreditos(){
           <td class="num">${nfs}${!ant && fat>0.005 && ped && Math.abs(ped.valorTotal-fat)>0.005 ? `<span class="cr-sub">considerado: R$ ${fmtMoney(fat)}</span>`:''}</td>
           <td class="num">${ant ? (sNf>0.005 ? `<span class="cr-nfctl">NF a receber (controle)</span>R$ ${fmtMoney(sNf)}` : '<span class="cr-nfctl">NF completa</span>') : res>0.005?`R$ ${fmtMoney(res)}`:'—'}</td>
           <td class="num"><b>R$ ${fmtMoney(ef)}</b></td>
-          <td class="no-print"><button class="credito-toggle gestor-credito-only" data-edit-vinculo="${v.id}" title="Editar vínculo">✎</button><button class="credito-toggle gestor-credito-only" data-del-vinculo="${v.id}" title="Remover vínculo">✕</button></td>
+          <td class="no-print"><button class="credito-toggle mod-creditos-editar-only" data-edit-vinculo="${v.id}" title="Editar vínculo">✎</button><button class="credito-toggle mod-creditos-editar-only" data-del-vinculo="${v.id}" title="Remover vínculo">✕</button></td>
         </tr>`;
     }).join('');
     html += `<tr class="credito-detail-row ${isOpen?'open':''}"><td colspan="7">
@@ -14196,7 +14184,7 @@ function renderVinculosLista(){
       <td>R$ ${fmtMoney(vinculoValorEfetivo(v))}</td>
       <td>${v.dataVinculo?fmtBRDate(v.dataVinculo):'—'}</td>
       <td class="txt">${esc(v.observacao)||'—'}</td>
-      <td class="no-print"><button class="ghost" data-ver-pedido-vinculado="${esc(v.numPedido)}">Ver pedido</button> <button class="ghost gestor-credito-only" data-edit-vinculo-lista="${v.id}">Editar</button>${v.status==='previsto' ? ` <button class="ghost gestor-credito-only" data-cancel-vinculo-lista="${v.id}" title="Libera o valor reservado sem excluir o histórico">Cancelar</button>` : ''} <button class="danger gestor-credito-only" data-del-vinculo-lista="${v.id}">Excluir</button></td>
+      <td class="no-print"><button class="ghost" data-ver-pedido-vinculado="${esc(v.numPedido)}">Ver pedido</button> <button class="ghost mod-creditos-editar-only" data-edit-vinculo-lista="${v.id}">Editar</button>${v.status==='previsto' ? ` <button class="ghost mod-creditos-editar-only" data-cancel-vinculo-lista="${v.id}" title="Libera o valor reservado sem excluir o histórico">Cancelar</button>` : ''} <button class="danger mod-creditos-editar-only" data-del-vinculo-lista="${v.id}">Excluir</button></td>
     </tr>`;
   }).join('');
 
@@ -15103,6 +15091,32 @@ init();
     return { perfil: r.error ? null : r.data, schemaNovo: false, falhou: !!r.error };
   }
 
+  // Liga as classes mod-X / mod-X-editar no body e esconde do menu os módulos
+  // não liberados (data-mod: módulos exigidos; data-mod-sem: some se tiver este).
+  function aplicarModulos(){
+    window.MODULOS_PAINEL.forEach(m=>{
+      document.body.classList.toggle('mod-'+m, window.moduloPode(m));
+      document.body.classList.toggle('mod-'+m+'-editar', window.moduloPode(m, true));
+    });
+    document.querySelectorAll('nav.tabs [data-mod]').forEach(el=>{
+      const exige = el.dataset.mod.split(/\s+/).every(m=>window.moduloPode(m));
+      const sem = el.dataset.modSem && window.moduloPode(el.dataset.modSem);
+      el.classList.toggle('mod-off', !exige || !!sem);
+    });
+    // seções e grupos do menu: somem quando nenhuma aba dentro deles está liberada
+    document.querySelectorAll('nav.tabs .nav-sec, nav.tabs .nav-group').forEach(el=>{
+      const abas = [...el.querySelectorAll('.tab-btn[data-tab]')].filter(b=>!b.classList.contains('nav-group-btn'));
+      const algum = abas.some(b=>!b.classList.contains('mod-off') && window.abaLiberada(b.dataset.tab));
+      el.classList.toggle('mod-off', abas.length > 0 && !algum);
+    });
+  }
+  window.aplicarModulos = aplicarModulos;
+  // primeira aba liberada do menu (o botão), para quem não alcança a atual
+  window.primeiraAbaLiberada = function(dentro){
+    const raiz = dentro || document.querySelector('nav.tabs');
+    return [...raiz.querySelectorAll('.tab-btn[data-tab]')].find(b=>!b.closest('.mod-off') && window.abaLiberada(b.dataset.tab)) || null;
+  };
+
   async function refreshAuthUI(){
     const { data: { session } } = await window.SB.auth.getSession();
     let isAdmin = false;
@@ -15141,15 +15155,21 @@ init();
       const creditosConsulta = !!(perfil && perfil.creditos_consulta) && !(isAdmin || isSupervisor);
       // obras liberadas na consulta de créditos (null = todas). Leitura à parte:
       // sem a coluna (supabase/creditos_consulta_obras.sql) segue como todas.
-      let creditosObras = null;
-      if(creditosConsulta){
+      // módulos (Central de acessos) e obras da consulta de créditos. Leitura à
+      // parte: sem as colunas (painel_modulos.sql) vale o papel, sem restrição de obra.
+      let creditosObras = null, modulosPerfil = null;
+      if(perfil){
         try{
-          const r = await window.SB.from('perfis').select('creditos_obras').eq('id', session.user.id).maybeSingle();
-          if(!r.error && r.data && Array.isArray(r.data.creditos_obras)) creditosObras = r.data.creditos_obras;
-        }catch(e){ /* coluna ausente: todas */ }
+          const r = await window.SB.from('perfis').select('modulos,creditos_obras').eq('id', session.user.id).maybeSingle();
+          if(!r.error && r.data){
+            if(Array.isArray(r.data.creditos_obras)) creditosObras = r.data.creditos_obras;
+            if(Array.isArray(r.data.modulos)) modulosPerfil = r.data.modulos;
+          }
+        }catch(e){ /* colunas ausentes */ }
       }
       Object.assign(P, { logado:true, id:session.user.id, nome, isAdmin, isSupervisor, isOperador, isOperadorAvancado,
                          isConvidado, jarvisLiberado, creditosConsulta, creditosObras, schemaNovo: lido.schemaNovo });
+      P.modulos = (modulosPerfil && !isAdmin) ? modulosPerfil : window.modulosDoPapel(P);
       document.body.classList.toggle('is-admin', isAdmin);
       document.body.classList.toggle('is-supervisor', isSupervisor);
       document.body.classList.toggle('is-operador', isOperador);
@@ -15168,12 +15188,14 @@ init();
       authToggleBtn.textContent = '👤 Entrar';
       currentUserId = null;
     }
+    if(!P.logado) P.modulos = window.modulosDoPapel(P);
     window.PERFIL = P;
     document.body.classList.toggle('is-convidado', P.isConvidado);
     document.body.classList.toggle('pode-jarvis', P.logado && P.jarvisLiberado);
-    document.body.classList.toggle('ver-creditos', P.logado && !!P.creditosConsulta);
+    aplicarModulos();
     // consulta de créditos restrita a obras: o banco já filtra; aqui só avisa
-    const obrasCred = (P.logado && P.creditosConsulta && Array.isArray(P.creditosObras)) ? P.creditosObras : null;
+    const soVeCreditos = P.logado && window.moduloPode('creditos') && !window.moduloPode('creditos', true);
+    const obrasCred = (soVeCreditos && Array.isArray(P.creditosObras)) ? P.creditosObras : null;
     document.querySelectorAll('.credito-obras-aviso').forEach(el=>{
       el.hidden = !obrasCred;
       el.textContent = !obrasCred ? '' : (obrasCred.length
@@ -15181,10 +15203,11 @@ init();
         : 'Nenhuma obra liberada para você na consulta de créditos. Peça ao administrador para liberar as obras na Central de acessos.');
     });
     document.body.classList.toggle('sem-schema-novo', !P.schemaNovo);
-    // Quem está logado e parado numa aba que o perfil não alcança (ex.: virou
-    // convidado, ou trocou de usuário) volta para a visão geral.
-    if(P.logado && !window.temaLiberado(window.temaDaAbaAtiva())){
-      const inicio = document.querySelector('.tab-btn[data-tab="overview"]');
+    // Quem está parado numa aba que o perfil não alcança (ex.: perdeu o
+    // módulo, ou trocou de usuário) vai para a primeira aba liberada.
+    const abaAtiva = document.querySelector('.tab-panel.active');
+    if(abaAtiva && !window.abaLiberada(abaAtiva.id.replace(/^tab-/, ''))){
+      const inicio = window.primeiraAbaLiberada();
       if(inicio) inicio.click();
       document.querySelectorAll('.nav-group').forEach(g=>g.classList.remove('open'));
     }
@@ -16017,9 +16040,9 @@ function renderPedidos() {
       <td class="num tabular">${fmtT(s.saldoQtd)}${s.concluido ? '<div><span class="badge ok">concluído</span></div>' : ''}</td>
       <td class="num tabular">${fmtRPedido(p, s.saldoValor)}${s.saldoDevQtd > 0 ? `<div class="hint" title="${escapeHtml(p.saldoDev.obs || '')}">devolvido pelo forn.: ${fmtT(s.saldoDevQtd)}${s.soQtd ? '' : ' · ' + fmtR(s.saldoDevValor)}</div>` : ''}</td>
       <td class="row-actions">
-        <button title="Editar" class="gestor-credito-only" onclick="openPedidoModal('${p.id}')">✎</button>
-        <button title="Devolução do saldo pelo fornecedor (zera o saldo do pedido)" class="gestor-credito-only" onclick="openSaldoDevModal('${p.id}')">⇤</button>
-        <button title="Excluir" class="danger gestor-credito-only" onclick="deletePedido('${p.id}')">🗑</button>
+        <button title="Editar" class="mod-cap-editar-only" onclick="openPedidoModal('${p.id}')">✎</button>
+        <button title="Devolução do saldo pelo fornecedor (zera o saldo do pedido)" class="mod-cap-editar-only" onclick="openSaldoDevModal('${p.id}')">⇤</button>
+        <button title="Excluir" class="danger mod-cap-editar-only" onclick="deletePedido('${p.id}')">🗑</button>
       </td>
     </tr>`;
   }).join('');
@@ -16056,9 +16079,9 @@ function renderEntregas() {
       <td>${fmtDate(e.dataEntrega)}</td>
       <td class="num tabular">${fmtRPedido(p, e.valor)}</td>
       <td class="row-actions">
-        <button title="Editar" class="gestor-credito-only" onclick="openEntregaModal('${e.id}')">✎</button>
-        <button title="Registrar devolução / estornar" class="pode-lancar-cap-only" onclick="estornarEntrega('${e.id}')">↩</button>
-        <button title="Excluir" class="danger gestor-credito-only" onclick="deleteEntrega('${e.id}')">🗑</button>
+        <button title="Editar" class="mod-cap-editar-only" onclick="openEntregaModal('${e.id}')">✎</button>
+        <button title="Registrar devolução / estornar" class="mod-cap-editar-only" onclick="estornarEntrega('${e.id}')">↩</button>
+        <button title="Excluir" class="danger mod-cap-editar-only" onclick="deleteEntrega('${e.id}')">🗑</button>
       </td>
     </tr>`;
   }).join('');
@@ -16422,8 +16445,8 @@ function renderDevolucoes() {
       <td>${escapeHtml(d.local||'—')}</td>
       <td>${d.motivo ? escapeHtml(d.motivo) : '<span class="hint">—</span>'}</td>
       <td class="row-actions">
-        <button title="Editar" class="gestor-credito-only" onclick="openDevolucaoModal('${d.id}')">✎</button>
-        <button title="Excluir" class="danger gestor-credito-only" onclick="deleteDevolucao('${d.id}')">🗑</button>
+        <button title="Editar" class="mod-cap-editar-only" onclick="openDevolucaoModal('${d.id}')">✎</button>
+        <button title="Excluir" class="danger mod-cap-editar-only" onclick="deleteDevolucao('${d.id}')">🗑</button>
       </td>
     </tr>`;
   }).join('');
@@ -19297,7 +19320,8 @@ const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;'
 const days=(a,b)=>Math.round((b-a)/DAY);
 const plural=(n,s,p)=>n+' '+(Math.abs(n)===1?s:p);
 const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\*/g,'').trim().toLowerCase().replace(/\s+/g,' ');
-const isGestor=()=>document.body.classList.contains('is-admin')||document.body.classList.contains('is-supervisor');
+// lançar/editar em Contratos (módulo contratos · editar)
+const isGestor=()=>(typeof window.moduloPode==='function'&&window.moduloPode('contratos',true));
 const isAdmin=()=>document.body.classList.contains('is-admin');
 
 /* ---------- leitura do relatório do Sienge ---------- */
@@ -19647,7 +19671,7 @@ function renderRules(){
 function msg(t,ok){const m=$('#ctrImpMsg');m.innerHTML=t;m.className='ctr-msg on '+(ok?'ok':'err')}
 async function importFile(f){
   try{await garantirXLSX()}catch(e){msg(esc(e.message));return}
-  if(!isGestor()){msg('Só administradores e supervisores importam o relatório.');return}
+  if(!isGestor()){msg('Seu acesso a Contratos é só de consulta: a importação é de quem edita Contratos.');return}
   msg('Lendo '+esc(f.name)+'…',true);
   try{
     const wb=XLSX.read(await f.arrayBuffer(),{type:'array',cellDates:false});
@@ -20100,7 +20124,7 @@ function show(tab){
 }
 window.CTR={show,reload:loadAll,ensure,pxr,dados:()=>({estado:STATE,lista:ALL,aditivos:AD,dataRef:POS?POS.data_ref:null})};
 window.refreshContratosAposLogin=function(){if(window.PXR&&window.PXR.recarregarFinanceiro)window.PXR.recarregarFinanceiro();loadedOnce=false;POS=null;SNAPS=[];AD={};CRIT={};ALL=[];STATE='idle';updatePill();
-  if(document.body.classList.contains('is-logged')&&!document.body.classList.contains('is-convidado'))loadAll();else{STATE='nologin';paintState()}};
+  if(document.body.classList.contains('is-logged')&&(typeof window.moduloPode==='function'&&window.moduloPode('contratos')))loadAll();else{STATE='nologin';paintState()}};
 
 $('#ctrEmp').onchange=()=>{refreshFilters();limC=150;render()};
 $('#ctrObra').onchange=()=>{limC=150;render()};
@@ -20232,6 +20256,7 @@ async function carregarContasPagar(){
 }
 function finMsg(t,ok){['pxrFinMsg','cpgMsg'].forEach(id=>{const m=$(id);m.innerHTML=t;m.className='ctr-msg on '+(ok?'ok':'err')})}
 async function importarContasPagar(f){
+  if(!podeImportarFin()){finMsg('Seu acesso ao Financeiro é só de consulta.');return}
   finMsg('Lendo '+esc(f.name)+'…',true);
   try{
     const x=Object.assign(lerContasPagar(await f.arrayBuffer()),{nome_arquivo:f.name});
@@ -20309,6 +20334,7 @@ async function carregarTitulosCompl(){
   CT=x;
 }
 async function importarTitulosCompl(f){
+  if(!podeImportarFin()){finMsg('Seu acesso ao Financeiro é só de consulta.');return}
   finMsg('Lendo '+esc(f.name)+'…',true);
   try{
     await garantirXLSX();
@@ -21100,13 +21126,14 @@ $('pxrDXls').onclick=()=>{if(painel.exportar)painel.exportar()};
 $('pxrDrawer').addEventListener('click',e=>{const b=e.target.closest('[data-lim]');if(b)limitePainel(b.dataset.lim)});$('pxrScrim').onclick=fecharComposicao;
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('pxrDrawer').classList.contains('on'))fecharComposicao()});
 $('pxrFinArq').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)importarContasPagar(f)};
-// Financeiro é só de admin e supervisor: quem perde o acesso (saiu, trocou
-// de usuário) e está numa das abas volta para a visão geral
-const gestor=()=>document.body.classList.contains('is-admin')||document.body.classList.contains('is-supervisor');
+// Financeiro: módulo financeiro (ver; importar = editar). Quem perde o acesso
+// (saiu, trocou de usuário) e está numa das abas vai para a primeira aba liberada
+const gestor=()=>(typeof window.moduloPode==='function'&&window.moduloPode('financeiro'));
+const podeImportarFin=()=>(typeof window.moduloPode==='function'&&window.moduloPode('financeiro',true));
 document.addEventListener('perfil-atualizado',()=>{
   if(gestor()||!['tab-pxr','tab-cpg'].some(id=>$(id).classList.contains('active')))return;
   fecharComposicao();
-  const inicio=document.querySelector('.tab-btn[data-tab="overview"]');if(inicio)inicio.click();
+  const inicio=window.primeiraAbaLiberada&&window.primeiraAbaLiberada();if(inicio)inicio.click();
 });
 window.PXR={show,showCpg,refresh,recarregarFinanceiro:()=>{cpCarregado=false;CP=null;CT=null;if($('tab-pxr').classList.contains('active'))show();if($('tab-cpg').classList.contains('active'))showCpg()}};
 })();
@@ -22206,7 +22233,7 @@ async function gravar(x){
 function msg(html,ok){const m=$('cpaMsg');m.innerHTML=html;m.className='ctr-msg on'+(ok===true?' ok':ok===false?' err':'')}
 
 async function importar(files){
-  if(!temAcesso()){msg('Sem acesso a Frotas.',false);return}
+  if(!podeImportar()){msg(temAcesso()?'Seu acesso a Frotas é só de consulta.':'Sem acesso a Frotas.',false);return}
   msg('Lendo '+files.length+' arquivo(s)…');
   try{await garantirXLSX()}catch(e){msg(esc(e.message),false);return}
   const ok=[],erros=[];let avisos='';
@@ -22223,7 +22250,7 @@ async function importar(files){
   st.sel=null;render();
 }
 async function importarSolicitacoes(f){
-  if(!temAcesso()){msg('Sem acesso a Frotas.',false);return}
+  if(!podeImportar()){msg(temAcesso()?'Seu acesso a Frotas é só de consulta.':'Sem acesso a Frotas.',false);return}
   msg('Lendo '+esc(f.name)+'… (arquivos grandes levam alguns segundos)');
   try{
     await garantirXLSX();
@@ -22466,7 +22493,9 @@ function perUi(B){
 }
 function vazio(html){$('cpaCorpo').style.display='none';let e=$('cpaVazio');if(!e){e=document.createElement('div');e.id='cpaVazio';e.className='empty-state';$('cpaCorpo').before(e)}e.style.display='';e.innerHTML=html}
 // Frotas segue a regra do Controle de CAP: admin, supervisor ou operador avançado
-const temAcesso=()=>typeof window.temaLiberado==='function'&&window.temaLiberado('cap');
+// Frotas: módulo frotas (ver); importar = frotas · editar
+const temAcesso=()=>(typeof window.moduloPode==='function'&&window.moduloPode('frotas'));
+const podeImportar=()=>(typeof window.moduloPode==='function'&&window.moduloPode('frotas',true));
 const SEM_ACESSO='<div class="es-icon">🔒</div><h3>Acesso restrito</h3><p>Frotas (Apropriação e Aplicação) é liberado para administradores, supervisores e operadores avançados — a mesma regra do Controle de CAP. Entre com um usuário com esse perfil.</p>';
 function render(){
   if(!$('tab-consumo').classList.contains('active'))return;
@@ -22893,7 +22922,7 @@ $('cpaRelModal').addEventListener('click',e=>{const b=e.target.closest('[data-pf
 $('cpaRelTodos').addEventListener('change',e=>$('cpaRelTd').querySelectorAll('input').forEach(i=>i.checked=e.target.checked));
 $('cpaRelTd').addEventListener('change',()=>{const I=[...$('cpaRelTd').querySelectorAll('input')];$('cpaRelTodos').checked=I.every(i=>i.checked)});
 document.addEventListener('perfil-atualizado',()=>{geracao++;carregado=false;carregando=null;OBRAS.clear();SCX=null;versao++;
-  if(!temAcesso()&&['tab-frotas','tab-consumo'].some(id=>$(id).classList.contains('active'))){const ini=document.querySelector('.tab-btn[data-tab="overview"]');if(ini)ini.click();return}
+  if(!temAcesso()&&['tab-frotas','tab-consumo'].some(id=>$(id).classList.contains('active'))){const ini=window.primeiraAbaLiberada&&window.primeiraAbaLiberada();if(ini)ini.click();return}
   render();renderDash()});
 
 
@@ -23158,7 +23187,7 @@ window.CPA={show:render,dash:renderDash,refresh:()=>{render();renderDash()}};   
 })();
 </script>
 <script src="fornecedor-ficha.js"></script>
-<script src="cotacao-certame.js?v=20261130"></script>
+<script src="cotacao-certame.js?v=20261202"></script>
 <script src="central-acessos.js?v=7"></script>
 <script>
   // Solicitações → Cotação: leva as linhas filtradas para um novo certame
