@@ -7044,6 +7044,42 @@ async function relatorioLerPaginas(mk){
     if(!data || data.length < 1000) return all;
   }
 }
+// Linhas com base < seq <= ate, paginadas por id (id > último lido, usa o
+// índice da chave primária: cada página custa dezenas de ms, sem OFFSET).
+// Numa carga completa o intervalo de ids é dividido em faixas lidas em paralelo.
+async function relatorioLerLinhas(base, ate){
+  const q = ()=>window.SB.from('relatorio_linhas').select('id,dados').gt('seq', base).lte('seq', ate);
+  async function faixa(de, ateId){
+    const out = [];
+    let ultimo = de;
+    for(;;){
+      let req = q().gt('id', ultimo);
+      if(ateId != null) req = req.lte('id', ateId);
+      const { data, error } = await req.order('id', { ascending:true }).limit(1000);
+      if(error) throw error;
+      if(data && data.length){ for(const r of data) out.push(r); ultimo = data[data.length - 1].id; }
+      if(!data || data.length < 1000) return out;
+    }
+  }
+  if(base) return faixa(-1, null);   // incremental: poucas linhas
+  const ponta = async (asc)=>{
+    const { data, error } = await window.SB.from('relatorio_linhas').select('id').gt('seq', base).lte('seq', ate)
+      .order('id', { ascending:asc }).limit(1);
+    if(error) throw error;
+    return data && data.length ? data[0].id : null;
+  };
+  const [min, max] = await Promise.all([ponta(true), ponta(false)]);
+  if(min == null) return [];
+  const N = 4, passo = Math.ceil((max - min + 1) / N);
+  const cortes = [];
+  for(let i = 0; i < N; i++){
+    const de = min - 1 + i * passo;
+    if(de >= max) break;
+    cortes.push([de, i === N - 1 ? max : Math.min(max, de + passo)]);
+  }
+  const partes = await Promise.all(cortes.map(([de, a])=>faixa(de, a)));
+  return partes.flat();
+}
 async function relatorioVersaoAtual(){
   const { data, error } = await window.SB.from('relatorio_versoes')
     .select('versao,nome_arquivo,importado_em,seq_purgado,total_linhas')
@@ -7060,14 +7096,18 @@ async function relatorioSincronizar(v){
     base = guardado.versao; linhas = new Map(guardado.linhas);
   }
   if(base !== v.versao){
+    // Lê direto de relatorio_linhas (não da visão relatorio_linhas_estado):
+    // a visão junta com as remoções e, a cada página, o banco ordenava o
+    // relatório inteiro (~5 s por página). Aqui as linhas vêm por faixa de id
+    // e as remoções até a versão v são tiradas depois, no navegador — o que
+    // também descarta linhas que entraram e saíram entre base e v.
     const [novas, saidas] = await Promise.all([
-      relatorioLerPaginas(()=>window.SB.from('relatorio_linhas_estado').select('id,dados')
-        .gt('seq', base).lte('seq', v.versao).or(`seq_rem.is.null,seq_rem.gt.${v.versao}`).order('id', { ascending:true })),
-      base ? relatorioLerPaginas(()=>window.SB.from('relatorio_remocoes').select('linha_id')
-        .gt('seq', base).lte('seq', v.versao).order('seq', { ascending:true })) : Promise.resolve([]),
+      relatorioLerLinhas(base, v.versao),
+      relatorioLerPaginas(()=>window.SB.from('relatorio_remocoes').select('linha_id')
+        .gt('seq', base).lte('seq', v.versao).order('seq', { ascending:true })),
     ]);
-    saidas.forEach(r=>linhas.delete(r.linha_id));
     novas.forEach(r=>linhas.set(r.id, r.dados));
+    saidas.forEach(r=>linhas.delete(r.linha_id));
     relatorioCacheGravar({ modo:'inc', versao: v.versao, linhas: [...linhas] });
   }
   return linhas;
@@ -7311,14 +7351,14 @@ async function publicarRelatorioAntigo(rawRows, nomeArquivo, session){
   }
 }
 
-async function autoLoadBaseDados(){
+async function autoLoadBaseDados(jaBaixando){
   const statusDot = document.getElementById('statusDot');
   const statusText = document.getElementById('statusText');
   statusDot.classList.remove('ok');
   statusText.textContent = 'Buscando relatório publicado no servidor…';
 
   try{
-    const snapshot = await fetchLatestRelatorio();
+    const snapshot = await (jaBaixando || fetchLatestRelatorio());
     if(snapshot && snapshot.dados){
       const quando = new Date(snapshot.importado_em).toLocaleString('pt-BR');
       loadRows(snapshot.dados, `${snapshot.nome_arquivo || BASE_DADOS_FILENAME} (publicado em ${quando})`);
@@ -10915,7 +10955,15 @@ document.getElementById('btnCollapsePed').addEventListener('click', ()=>setAllGr
    ============================================================ */
 document.getElementById('footToday').textContent = 'Referência de datas: hoje = ' + fmtDate(new Date());
 renderAll();
-Promise.all([window.loadCriticosRules(), loadEntregasOutroCentro(), loadAtendimentoEstoque()]).then(autoLoadBaseDados);
+// O relatório (a parte mais pesada) começa a baixar junto com as demais
+// tabelas; só é aplicado depois que elas chegam.
+window.criticosRulesPromise = window.loadCriticosRules();
+{
+  const relatorioPromise = fetchLatestRelatorio();
+  relatorioPromise.catch(()=>{});   // o erro é tratado em autoLoadBaseDados
+  Promise.all([window.criticosRulesPromise, loadEntregasOutroCentro(), loadAtendimentoEstoque()])
+    .then(()=>autoLoadBaseDados(relatorioPromise));
+}
 </script>
 <script>
 /* ============================================================
@@ -14862,17 +14910,20 @@ async function init(){
   // nenhuma linha para quem "ainda não está logado" naquele instante).
   try{ await window.SB.auth.getSession(); }catch(e){ /* segue mesmo assim */ }
 
-  await loadData();
-  await loadTipos();
-  await loadTiposColapso();
-  await window.loadCriticosRules();
-  await loadCriticosColapso();
-  await loadAbaAtiva();
-  await loadCentrosCustoCredito();
-  await loadCreditos();
-  await loadVinculosCredito();
-  await loadNotasExtrasCredito();
-  await loadAnexosCredito();
+  // Consultas independentes: em paralelo (antes, uma esperava a outra).
+  await Promise.all([
+    loadData(),
+    loadTipos(),
+    loadTiposColapso(),
+    window.criticosRulesPromise || window.loadCriticosRules(),
+    loadCriticosColapso(),
+    loadAbaAtiva(),
+    loadCentrosCustoCredito(),
+    loadCreditos(),
+    loadVinculosCredito(),
+    loadNotasExtrasCredito(),
+    loadAnexosCredito(),
+  ]);
   renderAll();
   renderCreditos();
   applyTiposColapso();
