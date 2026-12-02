@@ -663,9 +663,16 @@
     });
   })();
 </script>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js" onerror="this.onerror=null;this.src='https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.4/chart.umd.min.js';"></script>
-<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js" onerror="this.onerror=null;this.src='https://cdnjs.cloudflare.com/ajax/libs/chartjs-plugin-datalabels/2.2.0/chartjs-plugin-datalabels.min.js';"></script>
+<!-- Bibliotecas de CDN. Se o jsDelivr falhar, o script logo abaixo de cada uma
+     baixa a cópia reserva ainda durante a leitura da página (por isso
+     document.write: mantém a ordem e o carregamento síncrono). Trocar o src no
+     onerror não funcionava: o navegador não executa de novo um script que falhou. -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script>window.Chart || document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.4/chart.umd.min.js"><\/script>');</script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
+<script>window.ChartDataLabels || document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/chartjs-plugin-datalabels/2.2.0/chartjs-plugin-datalabels.min.js"><\/script>');</script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
+<script>window.supabase || document.write('<script src="https://unpkg.com/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"><\/script>');</script>
 <script>
   const SUPABASE_URL = 'https://xuukjnpkltvgzjfgivnd.supabase.co';
   const SUPABASE_ANON_KEY = 'sb_publishable_67e6uHmdZJw2MU6QRht-gg_Qw6fioLY';
