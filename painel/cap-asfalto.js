@@ -619,9 +619,9 @@ function renderPedidos() {
       <td class="num tabular">${fmtT(s.saldoQtd)}${s.concluido ? '<div><span class="badge ok">concluído</span></div>' : ''}</td>
       <td class="num tabular">${fmtRPedido(p, s.saldoValor)}${s.saldoDevQtd > 0 ? `<div class="hint" title="${escapeHtml(p.saldoDev.obs || '')}">devolvido pelo forn.: ${fmtT(s.saldoDevQtd)}${s.soQtd ? '' : ' · ' + fmtR(s.saldoDevValor)}</div>` : ''}</td>
       <td class="row-actions">
-        <button title="Editar" class="gestor-credito-only" onclick="openPedidoModal('${p.id}')">✎</button>
-        <button title="Devolução do saldo pelo fornecedor (zera o saldo do pedido)" class="gestor-credito-only" onclick="openSaldoDevModal('${p.id}')">⇤</button>
-        <button title="Excluir" class="danger gestor-credito-only" onclick="deletePedido('${p.id}')">🗑</button>
+        <button title="Editar" class="mod-cap-editar-only" onclick="openPedidoModal('${p.id}')">✎</button>
+        <button title="Devolução do saldo pelo fornecedor (zera o saldo do pedido)" class="mod-cap-editar-only" onclick="openSaldoDevModal('${p.id}')">⇤</button>
+        <button title="Excluir" class="danger mod-cap-editar-only" onclick="deletePedido('${p.id}')">🗑</button>
       </td>
     </tr>`;
   }).join('');
@@ -658,9 +658,9 @@ function renderEntregas() {
       <td>${fmtDate(e.dataEntrega)}</td>
       <td class="num tabular">${fmtRPedido(p, e.valor)}</td>
       <td class="row-actions">
-        <button title="Editar" class="gestor-credito-only" onclick="openEntregaModal('${e.id}')">✎</button>
-        <button title="Registrar devolução / estornar" class="pode-lancar-cap-only" onclick="estornarEntrega('${e.id}')">↩</button>
-        <button title="Excluir" class="danger gestor-credito-only" onclick="deleteEntrega('${e.id}')">🗑</button>
+        <button title="Editar" class="mod-cap-editar-only" onclick="openEntregaModal('${e.id}')">✎</button>
+        <button title="Registrar devolução / estornar" class="mod-cap-editar-only" onclick="estornarEntrega('${e.id}')">↩</button>
+        <button title="Excluir" class="danger mod-cap-editar-only" onclick="deleteEntrega('${e.id}')">🗑</button>
       </td>
     </tr>`;
   }).join('');
@@ -1024,8 +1024,8 @@ function renderDevolucoes() {
       <td>${escapeHtml(d.local||'—')}</td>
       <td>${d.motivo ? escapeHtml(d.motivo) : '<span class="hint">—</span>'}</td>
       <td class="row-actions">
-        <button title="Editar" class="gestor-credito-only" onclick="openDevolucaoModal('${d.id}')">✎</button>
-        <button title="Excluir" class="danger gestor-credito-only" onclick="deleteDevolucao('${d.id}')">🗑</button>
+        <button title="Editar" class="mod-cap-editar-only" onclick="openDevolucaoModal('${d.id}')">✎</button>
+        <button title="Excluir" class="danger mod-cap-editar-only" onclick="deleteDevolucao('${d.id}')">🗑</button>
       </td>
     </tr>`;
   }).join('');

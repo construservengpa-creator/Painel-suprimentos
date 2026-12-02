@@ -105,6 +105,32 @@
     return { perfil: r.error ? null : r.data, schemaNovo: false, falhou: !!r.error };
   }
 
+  // Liga as classes mod-X / mod-X-editar no body e esconde do menu os módulos
+  // não liberados (data-mod: módulos exigidos; data-mod-sem: some se tiver este).
+  function aplicarModulos(){
+    window.MODULOS_PAINEL.forEach(m=>{
+      document.body.classList.toggle('mod-'+m, window.moduloPode(m));
+      document.body.classList.toggle('mod-'+m+'-editar', window.moduloPode(m, true));
+    });
+    document.querySelectorAll('nav.tabs [data-mod]').forEach(el=>{
+      const exige = el.dataset.mod.split(/\s+/).every(m=>window.moduloPode(m));
+      const sem = el.dataset.modSem && window.moduloPode(el.dataset.modSem);
+      el.classList.toggle('mod-off', !exige || !!sem);
+    });
+    // seções e grupos do menu: somem quando nenhuma aba dentro deles está liberada
+    document.querySelectorAll('nav.tabs .nav-sec, nav.tabs .nav-group').forEach(el=>{
+      const abas = [...el.querySelectorAll('.tab-btn[data-tab]')].filter(b=>!b.classList.contains('nav-group-btn'));
+      const algum = abas.some(b=>!b.classList.contains('mod-off') && window.abaLiberada(b.dataset.tab));
+      el.classList.toggle('mod-off', abas.length > 0 && !algum);
+    });
+  }
+  window.aplicarModulos = aplicarModulos;
+  // primeira aba liberada do menu (o botão), para quem não alcança a atual
+  window.primeiraAbaLiberada = function(dentro){
+    const raiz = dentro || document.querySelector('nav.tabs');
+    return [...raiz.querySelectorAll('.tab-btn[data-tab]')].find(b=>!b.closest('.mod-off') && window.abaLiberada(b.dataset.tab)) || null;
+  };
+
   async function refreshAuthUI(){
     const { data: { session } } = await window.SB.auth.getSession();
     let isAdmin = false;
@@ -143,15 +169,21 @@
       const creditosConsulta = !!(perfil && perfil.creditos_consulta) && !(isAdmin || isSupervisor);
       // obras liberadas na consulta de créditos (null = todas). Leitura à parte:
       // sem a coluna (supabase/creditos_consulta_obras.sql) segue como todas.
-      let creditosObras = null;
-      if(creditosConsulta){
+      // módulos (Central de acessos) e obras da consulta de créditos. Leitura à
+      // parte: sem as colunas (painel_modulos.sql) vale o papel, sem restrição de obra.
+      let creditosObras = null, modulosPerfil = null;
+      if(perfil){
         try{
-          const r = await window.SB.from('perfis').select('creditos_obras').eq('id', session.user.id).maybeSingle();
-          if(!r.error && r.data && Array.isArray(r.data.creditos_obras)) creditosObras = r.data.creditos_obras;
-        }catch(e){ /* coluna ausente: todas */ }
+          const r = await window.SB.from('perfis').select('modulos,creditos_obras').eq('id', session.user.id).maybeSingle();
+          if(!r.error && r.data){
+            if(Array.isArray(r.data.creditos_obras)) creditosObras = r.data.creditos_obras;
+            if(Array.isArray(r.data.modulos)) modulosPerfil = r.data.modulos;
+          }
+        }catch(e){ /* colunas ausentes */ }
       }
       Object.assign(P, { logado:true, id:session.user.id, nome, isAdmin, isSupervisor, isOperador, isOperadorAvancado,
                          isConvidado, jarvisLiberado, creditosConsulta, creditosObras, schemaNovo: lido.schemaNovo });
+      P.modulos = (modulosPerfil && !isAdmin) ? modulosPerfil : window.modulosDoPapel(P);
       document.body.classList.toggle('is-admin', isAdmin);
       document.body.classList.toggle('is-supervisor', isSupervisor);
       document.body.classList.toggle('is-operador', isOperador);
@@ -170,12 +202,14 @@
       authToggleBtn.textContent = '👤 Entrar';
       currentUserId = null;
     }
+    if(!P.logado) P.modulos = window.modulosDoPapel(P);
     window.PERFIL = P;
     document.body.classList.toggle('is-convidado', P.isConvidado);
     document.body.classList.toggle('pode-jarvis', P.logado && P.jarvisLiberado);
-    document.body.classList.toggle('ver-creditos', P.logado && !!P.creditosConsulta);
+    aplicarModulos();
     // consulta de créditos restrita a obras: o banco já filtra; aqui só avisa
-    const obrasCred = (P.logado && P.creditosConsulta && Array.isArray(P.creditosObras)) ? P.creditosObras : null;
+    const soVeCreditos = P.logado && window.moduloPode('creditos') && !window.moduloPode('creditos', true);
+    const obrasCred = (soVeCreditos && Array.isArray(P.creditosObras)) ? P.creditosObras : null;
     document.querySelectorAll('.credito-obras-aviso').forEach(el=>{
       el.hidden = !obrasCred;
       el.textContent = !obrasCred ? '' : (obrasCred.length
@@ -183,10 +217,11 @@
         : 'Nenhuma obra liberada para você na consulta de créditos. Peça ao administrador para liberar as obras na Central de acessos.');
     });
     document.body.classList.toggle('sem-schema-novo', !P.schemaNovo);
-    // Quem está logado e parado numa aba que o perfil não alcança (ex.: virou
-    // convidado, ou trocou de usuário) volta para a visão geral.
-    if(P.logado && !window.temaLiberado(window.temaDaAbaAtiva())){
-      const inicio = document.querySelector('.tab-btn[data-tab="overview"]');
+    // Quem está parado numa aba que o perfil não alcança (ex.: perdeu o
+    // módulo, ou trocou de usuário) vai para a primeira aba liberada.
+    const abaAtiva = document.querySelector('.tab-panel.active');
+    if(abaAtiva && !window.abaLiberada(abaAtiva.id.replace(/^tab-/, ''))){
+      const inicio = window.primeiraAbaLiberada();
       if(inicio) inicio.click();
       document.querySelectorAll('.nav-group').forEach(g=>g.classList.remove('open'));
     }

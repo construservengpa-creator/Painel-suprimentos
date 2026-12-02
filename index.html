@@ -693,24 +693,59 @@
      ============================================================ */
   window.TEMAS_PAINEL = {
     geral:'Geral', suprimentos:'Suprimentos', fluxo:'Conformidade do fluxo', criticos:'Insumos críticos',
-    cotacoes:'Cotações', contratos:'Contratos', cap:'CAP', creditos:'Crédito entre obras'
+    cotacoes:'Cotações', contratos:'Contratos', cap:'CAP', creditos:'Crédito entre obras',
+    frotas:'Frotas', financeiro:'Financeiro'
   };
   window.TEMA_DA_ABA = {
     overview:'suprimentos', compradores:'suprimentos', certames:'cotacoes', centros:'suprimentos', semnf:'suprimentos', fluxo:'fluxo',
-    prazoinsumos:'criticos', cotacoes:'cotacoes', 'creditos-dashboard':'creditos', creditos:'creditos', 'creditos-cap':'cap',
+    prazoinsumos:'criticos', cotacoes:'criticos', 'creditos-dashboard':'creditos', creditos:'creditos', 'creditos-cap':'cap',
     'contratos-geral':'contratos', 'contratos-lista':'contratos', 'contratos-agenda':'contratos',
-    'contratos-aditivos':'contratos', 'contratos-medicoes':'contratos', 'contratos-importar':'contratos', admin:'geral', acessos:'geral'
+    'contratos-aditivos':'contratos', 'contratos-medicoes':'contratos', 'contratos-importar':'contratos',
+    frotas:'frotas', consumo:'frotas', pxr:'financeiro', cpg:'financeiro', admin:'geral', acessos:'geral'
   };
+  /* Acesso por módulo (supabase/painel_modulos.sql): cada módulo do menu
+     tem "ver" e, quando há o que lançar, "editar" (ex.: 'cap', 'cap.editar').
+     perfis.modulos vem da Central de acessos; vazio (null) = vale o papel,
+     com a mesma regra de private.modulos_do_papel no banco. */
+  window.MODULOS_PAINEL = ['suprimentos','fluxo','cotacoes','criticos','cap','creditos','frotas','contratos','financeiro'];
+  const MODULOS_ABERTOS = ['suprimentos','fluxo','cotacoes','criticos'];   // sem login / sem perfil
+  window.modulosDoPapel = function(p){
+    if(!p.logado) return MODULOS_ABERTOS.slice();
+    if(p.isAdmin) return window.MODULOS_PAINEL.reduce((a,m)=>a.concat([m, m+'.editar']), []);
+    const gestor = p.isSupervisor, m = MODULOS_ABERTOS.slice();
+    if(gestor || p.isOperador || p.isOperadorAvancado) m.push('cotacoes.editar','criticos.editar');
+    if(gestor || p.isOperadorAvancado) m.push('cap','cap.editar','frotas','frotas.editar');
+    if(gestor) m.push('creditos','creditos.editar','financeiro','financeiro.editar','contratos.editar');
+    else if(p.creditosConsulta) m.push('creditos');
+    if(gestor || !p.isConvidado) m.push('contratos');
+    return m;
+  };
+  window.moduloPode = function(modulo, editar){
+    const lista = window.PERFIL.modulos || [];
+    return editar ? lista.includes(modulo+'.editar') : (lista.includes(modulo) || lista.includes(modulo+'.editar'));
+  };
+  // aba liberada? (abas "geral", como Administração, seguem as regras próprias delas)
+  window.abaLiberada = function(aba){
+    const tema = window.TEMA_DA_ABA[aba];
+    return !tema || tema === 'geral' || window.moduloPode(tema);
+  };
+  // classes que escondem o que o módulo não libera: .mod-X-only (ver) e
+  // .mod-X-editar-only (lançar/editar); .sem-mod-X-editar-only é o aviso de "sem permissão"
+  (function(){
+    const css = window.MODULOS_PAINEL.map(m =>
+      `body:not(.mod-${m}) .mod-${m}-only, body:not(.mod-${m}-editar) .mod-${m}-editar-only, `+
+      `body:not(.is-logged) .sem-mod-${m}-editar-only, body.mod-${m}-editar .sem-mod-${m}-editar-only{display:none !important;}`).join('\n')
+      + '\nnav.tabs .mod-off{display:none !important;}';
+    const st = document.createElement('style'); st.id = 'css-modulos'; st.textContent = css;
+    document.head.appendChild(st);
+  })();
   window.PERFIL = { logado:false, id:null, nome:'', isAdmin:false, isSupervisor:false, isOperador:false,
-                    isOperadorAvancado:false, isConvidado:false, jarvisLiberado:false, creditosConsulta:false, schemaNovo:true };
+                    isOperadorAvancado:false, isConvidado:false, jarvisLiberado:false, creditosConsulta:false, schemaNovo:true,
+                    modulos:['suprimentos','fluxo','cotacoes','criticos'] };
   window.temaLiberado = function(tema){
     const p = window.PERFIL;
     if(!p.logado || !Object.prototype.hasOwnProperty.call(window.TEMAS_PAINEL, tema)) return false;
-    const gestor = p.isAdmin || p.isSupervisor;
-    if(tema === 'contratos') return !p.isConvidado;
-    if(tema === 'cap') return gestor || p.isOperadorAvancado;
-    if(tema === 'creditos') return gestor || !!p.creditosConsulta;
-    return true;
+    return tema === 'geral' || window.moduloPode(tema);
   };
   window.temasLiberados = function(){ return Object.keys(window.TEMAS_PAINEL).filter(window.temaLiberado); };
   window.temaDaAbaAtiva = function(){
@@ -777,7 +812,7 @@
     return null;
   };
 </script>
-<link rel="stylesheet" href="painel/painel.css?v=7dc613cc">
+<link rel="stylesheet" href="painel/painel.css?v=da24f9f8">
 <style id="acabamento">
 /* ================================================================
    ACABAMENTO VISUAL — camada aplicada por cima de todo o painel.
@@ -885,14 +920,7 @@ nav.tabs.sidebar .nav-sec.fechada .nav-sec-caret{ transform:rotate(-90deg); }
   /* a tela aberta continua à mostra mesmo com a seção recolhida */
   nav.tabs.sidebar .nav-sec.fechada > .tab-btn.active{ display:flex !important; }
 }
-/* itens de gestor no menu: mesma disposição dos demais (a regra geral os deixa inline-block) */
-body.is-admin nav.tabs .tab-btn.gestor-credito-only, body.is-supervisor nav.tabs .tab-btn.gestor-credito-only{ display:flex !important; }
-body.is-operador-avancado:not(.is-admin):not(.is-supervisor) nav.tabs .tab-btn.cap-standalone-only{ display:flex !important; }
-body.is-admin nav.tabs .nav-sub-title.gestor-credito-only, body.is-supervisor nav.tabs .nav-sub-title.gestor-credito-only{ display:flex !important; }
-/* só consulta do crédito: abre a visão geral e a lista de créditos; lançar/editar seguem em .gestor-credito-only */
-body.ver-creditos nav.tabs .tab-btn.ver-creditos-only, body.ver-creditos nav.tabs .nav-sub-title.ver-creditos-only{ display:flex !important; }
-body.ver-creditos .section.ver-creditos-only, body.ver-creditos div.ver-creditos-only{ display:block !important; }
-body.ver-creditos:not(.is-admin):not(.is-supervisor):not(.is-operador-avancado) .cap-dash-card{ display:none !important; }
+
 .shell.collapsed .nav-sub-title{ display:none; }
 /* no celular o submenu vira uma faixa horizontal: os subtítulos sairiam no meio dos itens */
 @media (max-width:860px){ nav.tabs.sidebar .nav-sec > .nav-sub-title.nav-sub-title{ display:none !important; } nav.tabs.sidebar .nav-sec{ display:contents; } }
@@ -1098,51 +1126,51 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
       <div class="nav-submenu">
         <div class="nav-sec" data-sec="pedidos">
           <button type="button" class="nav-sub-title" aria-expanded="true"><span>Solicitações / Pedidos</span><svg class="nav-sec-caret" viewBox="0 0 10 6" width="10" height="6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-          <button class="tab-btn" data-tab="compradores"><span class="tab-label">Solicitações por Comprador</span> <span class="count-pill" id="countSolic">0</span></button>
-          <button class="tab-btn" data-tab="centros"><span class="tab-label">Pedidos por Centro de Custo</span> <span class="count-pill" id="countPed">0</span></button>
-          <button class="tab-btn" data-tab="semnf"><span class="tab-label">Pedidos sem Nota Fiscal</span> <span class="count-pill" id="countSemNF">0</span></button>
-          <button class="tab-btn" data-tab="fluxo"><span class="tab-label">Conformidade do Fluxo</span> <span class="count-pill" id="countFluxo">0</span></button>
+          <button class="tab-btn" data-mod="suprimentos" data-tab="compradores"><span class="tab-label">Solicitações por Comprador</span> <span class="count-pill" id="countSolic">0</span></button>
+          <button class="tab-btn" data-mod="suprimentos" data-tab="centros"><span class="tab-label">Pedidos por Centro de Custo</span> <span class="count-pill" id="countPed">0</span></button>
+          <button class="tab-btn" data-mod="suprimentos" data-tab="semnf"><span class="tab-label">Pedidos sem Nota Fiscal</span> <span class="count-pill" id="countSemNF">0</span></button>
+          <button class="tab-btn" data-mod="fluxo" data-tab="fluxo"><span class="tab-label">Conformidade do Fluxo</span> <span class="count-pill" id="countFluxo">0</span></button>
         </div>
         <div class="nav-sec" data-sec="cotacao">
           <button type="button" class="nav-sub-title" aria-expanded="true"><span>Cotação de preços</span><svg class="nav-sec-caret" viewBox="0 0 10 6" width="10" height="6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-          <button class="tab-btn" data-tab="certames"><span class="tab-label">Certames de Cotação</span> <span class="count-pill" id="countCertames">0</span></button>
+          <button class="tab-btn" data-mod="cotacoes" data-tab="certames"><span class="tab-label">Certames de Cotação</span> <span class="count-pill" id="countCertames">0</span></button>
         </div>
         <div class="nav-sec" data-sec="criticos">
           <button type="button" class="nav-sub-title" aria-expanded="true"><span>Insumos críticos</span><svg class="nav-sec-caret" viewBox="0 0 10 6" width="10" height="6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-          <button class="tab-btn" data-tab="prazoinsumos"><span class="tab-label">Entrega de Insumos Críticos</span> <span class="count-pill" id="countPrazoInsumos">0</span></button>
-          <button class="tab-btn" data-tab="cotacoes"><span class="tab-label">Cotação de Insumos Críticos</span></button>
-          <!-- operador avançado (sem acesso ao Controle de crédito): o CAP vai aqui, entre os insumos críticos -->
-          <button class="tab-btn cap-standalone-only" data-tab="creditos-cap"><span class="tab-label">Controle de CAP</span></button>
+          <button class="tab-btn" data-mod="criticos" data-tab="prazoinsumos"><span class="tab-label">Entrega de Insumos Críticos</span> <span class="count-pill" id="countPrazoInsumos">0</span></button>
+          <button class="tab-btn" data-mod="criticos" data-tab="cotacoes"><span class="tab-label">Cotação de Insumos Críticos</span></button>
+          <!-- quem tem o CAP mas não o Crédito entre obras: o CAP vai aqui, entre os insumos críticos -->
+          <button class="tab-btn" data-mod="cap" data-mod-sem="creditos" data-tab="creditos-cap"><span class="tab-label">Controle de CAP</span></button>
         </div>
         <div class="nav-sec" data-sec="credito">
-          <button type="button" class="nav-sub-title gestor-credito-only ver-creditos-only" aria-expanded="true"><span>Controle de crédito</span><svg class="nav-sec-caret" viewBox="0 0 10 6" width="10" height="6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-          <button class="tab-btn gestor-credito-only ver-creditos-only" data-tab="creditos-dashboard"><span class="tab-label">Visão geral do crédito</span></button>
-          <button class="tab-btn gestor-credito-only ver-creditos-only" data-tab="creditos"><span class="tab-label">Crédito entre Obras</span></button>
-          <button class="tab-btn gestor-credito-only" data-tab="creditos-cap"><span class="tab-label">CAP</span></button>
+          <button type="button" class="nav-sub-title" aria-expanded="true"><span>Controle de crédito</span><svg class="nav-sec-caret" viewBox="0 0 10 6" width="10" height="6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <button class="tab-btn" data-mod="creditos" data-tab="creditos-dashboard"><span class="tab-label">Visão geral do crédito</span></button>
+          <button class="tab-btn" data-mod="creditos" data-tab="creditos"><span class="tab-label">Crédito entre Obras</span></button>
+          <button class="tab-btn" data-mod="cap creditos" data-tab="creditos-cap"><span class="tab-label">CAP</span></button>
         </div>
       </div>
     </div>
-    <div class="nav-group frotas-acesso" data-group="frotas">
+    <div class="nav-group" data-mod="frotas" data-group="frotas">
       <button class="tab-btn nav-group-btn" data-tab="frotas"><span class="tab-icon">🚜</span><span class="tab-label">Frotas</span><span class="nav-caret"><svg viewBox="0 0 10 6" width="10" height="6"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
       <div class="nav-submenu">
-        <button class="tab-btn" data-tab="consumo"><span class="tab-label">Aplicação</span></button>
+        <button class="tab-btn" data-mod="frotas" data-tab="consumo"><span class="tab-label">Aplicação</span></button>
       </div>
     </div>
-    <div class="nav-group ctr-logged" data-group="contratos">
+    <div class="nav-group" data-mod="contratos" data-group="contratos">
       <button class="tab-btn nav-group-btn" data-tab="contratos-geral" title="Contratos"><span class="tab-icon">📑</span><span class="tab-label">Contratos</span><span class="count-pill" id="ctrCountPill" style="display:none">0</span><span class="nav-caret"><svg viewBox="0 0 10 6" width="10" height="6"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
       <div class="nav-submenu">
-        <button class="tab-btn" data-tab="contratos-lista"><span class="tab-label">Lista de contratos</span></button>
-        <button class="tab-btn" data-tab="contratos-agenda"><span class="tab-label">Agenda de medições</span></button>
-        <button class="tab-btn" data-tab="contratos-aditivos"><span class="tab-label">Aditivos</span></button>
-        <button class="tab-btn" data-tab="contratos-medicoes"><span class="tab-label">Medições</span></button>
-        <button class="tab-btn" data-tab="contratos-importar"><span class="tab-label">Importar e regras</span></button>
+        <button class="tab-btn" data-mod="contratos" data-tab="contratos-lista"><span class="tab-label">Lista de contratos</span></button>
+        <button class="tab-btn" data-mod="contratos" data-tab="contratos-agenda"><span class="tab-label">Agenda de medições</span></button>
+        <button class="tab-btn" data-mod="contratos" data-tab="contratos-aditivos"><span class="tab-label">Aditivos</span></button>
+        <button class="tab-btn" data-mod="contratos" data-tab="contratos-medicoes"><span class="tab-label">Medições</span></button>
+        <button class="tab-btn" data-mod="contratos" data-tab="contratos-importar"><span class="tab-label">Importar e regras</span></button>
       </div>
     </div>
-    <div class="nav-group gestor-credito-only" data-group="financeiro">
-      <button class="tab-btn nav-group-btn gestor-credito-only" data-tab="pxr"><span class="tab-icon">💰</span><span class="tab-label">Financeiro</span><span class="nav-caret"><svg viewBox="0 0 10 6" width="10" height="6"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
+    <div class="nav-group" data-mod="financeiro" data-group="financeiro">
+      <button class="tab-btn nav-group-btn" data-tab="pxr"><span class="tab-icon">💰</span><span class="tab-label">Financeiro</span><span class="nav-caret"><svg viewBox="0 0 10 6" width="10" height="6"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
       <div class="nav-submenu">
-        <button class="tab-btn gestor-credito-only" data-tab="pxr"><span class="tab-label">Previsto × Realizado</span></button>
-        <button class="tab-btn gestor-credito-only" data-tab="cpg"><span class="tab-label">Contas a pagar</span></button>
+        <button class="tab-btn" data-mod="financeiro" data-tab="pxr"><span class="tab-label">Previsto × Realizado</span></button>
+        <button class="tab-btn" data-mod="financeiro" data-tab="cpg"><span class="tab-label">Contas a pagar</span></button>
       </div>
     </div>
     <button class="tab-btn" data-tab="admin"><span class="tab-icon">🔐</span><span class="tab-label">Administração</span></button>
@@ -1241,7 +1269,7 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
       <button class="btn small" id="btnCollapseSolic">⤡ Recolher tudo</button>
       <button class="btn small col-vis-btn" data-table="tableSolic" title="Mostrar/ocultar colunas">▦ Colunas</button>
       <button class="btn small" id="btnExportSolic">⬇ Exportar CSV</button>
-      <button class="btn small pode-lancar-cotacao-only" id="btnCotarSolic" title="Abre um novo certame de cotação com as solicitações filtradas já marcadas">🧾 Cotar preços</button>
+      <button class="btn small mod-cotacoes-editar-only" id="btnCotarSolic" title="Abre um novo certame de cotação com as solicitações filtradas já marcadas">🧾 Cotar preços</button>
     </div>
 
     <div class="summary-row" id="compradorSummary"></div>
@@ -1642,10 +1670,10 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
     <div class="form-card anon-only">
       <p class="chart-sub">Faça login (canto superior direito) para lançar um preço. A leitura continua aberta para qualquer visitante.</p>
     </div>
-    <div class="form-card logged-non-lancador-only">
+    <div class="form-card sem-mod-criticos-editar-only">
       <p class="chart-sub">Você está logado, mas seu perfil não tem permissão para lançar preços. Fale com um administrador se precisar dessa permissão.</p>
     </div>
-    <div class="form-card pode-lancar-cotacao-only">
+    <div class="form-card mod-criticos-editar-only">
       <div class="form-grid">
         <div class="form-field"><label>Data</label><input type="date" id="cot-fData"></div>
         <div class="form-field"><label>Fornecedor</label><input type="text" id="cot-fFornecedor" placeholder="Ex.: Agro Silva Ltda" list="cot-dlFornecedor"></div>
@@ -1676,7 +1704,7 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
       <div class="toolbar">
         <input type="text" id="cot-filterInsumo" placeholder="Filtrar por insumo...">
         <span class="count-badge" id="cot-countBadge">0 registros</span>
-        <button class="ghost pode-editar-cotacao-only" id="cot-btnUnificar" type="button" title="Junta nomes diferentes do mesmo insumo, unidade ou localidade (ex.: OLEO DIESEL B S 10 e DIESEL S10)">Unificar nomes</button>
+        <button class="ghost mod-criticos-editar-only" id="cot-btnUnificar" type="button" title="Junta nomes diferentes do mesmo insumo, unidade ou localidade (ex.: OLEO DIESEL B S 10 e DIESEL S10)">Unificar nomes</button>
       </div>
     </div>
     <div class="table-wrap">
@@ -1945,7 +1973,7 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
     </div>
 
     <div class="credito-obras-aviso no-print" hidden style="border:1px solid var(--line);border-left:3px solid var(--gold,var(--yellow));border-radius:8px;padding:10px 14px;font-size:12.5px;line-height:1.5;margin:0 0 14px;"></div>
-    <div class="gestor-credito-only ver-creditos-only creditos-dash-card">
+    <div class="mod-creditos-only creditos-dash-card">
       <div class="creditos-dash-card-head">
         <span class="creditos-dash-card-icon">💳</span>
         <div>
@@ -1957,7 +1985,7 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
       <div id="creditosDashPorEmpresa" style="margin-top:18px;"></div>
     </div>
 
-    <div class="creditos-dash-card cap-dash-card">
+    <div class="creditos-dash-card cap-dash-card mod-cap-only">
       <div class="creditos-dash-card-head">
         <span class="creditos-dash-card-icon">🛢️</span>
         <div>
@@ -1974,9 +2002,9 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
     <div class="credito-obras-aviso no-print" hidden style="border:1px solid var(--line);border-left:3px solid var(--gold,var(--yellow));border-radius:8px;padding:10px 14px;font-size:12.5px;line-height:1.5;margin:0 0 14px;"></div>
     <div class="credito-tabs no-print" role="tablist">
       <button class="credito-tab-btn active" data-ctab="lista" role="tab">Créditos</button>
-      <button class="credito-tab-btn gestor-credito-only" data-ctab="lancar" role="tab">Lançar Crédito</button>
-      <button class="credito-tab-btn gestor-credito-only" data-ctab="vincular" role="tab">Vincular Pedido</button>
-      <button class="credito-tab-btn gestor-credito-only" data-ctab="config" role="tab">Configurações</button>
+      <button class="credito-tab-btn mod-creditos-editar-only" data-ctab="lancar" role="tab">Lançar Crédito</button>
+      <button class="credito-tab-btn mod-creditos-editar-only" data-ctab="vincular" role="tab">Vincular Pedido</button>
+      <button class="credito-tab-btn mod-creditos-editar-only" data-ctab="config" role="tab">Configurações</button>
     </div>
 
     <!-- ---- Sub-aba: Créditos (lista, KPIs, relatório) ---- -->
@@ -2018,7 +2046,7 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
             <span class="count-badge" id="creditoCountBadge">0 créditos</span>
             <button class="ghost no-print" id="credito-btnUnificado" title="Agrupa os créditos do mesmo par credora ← devedora em uma única linha">⧉ Mostrar unificado</button>
             <button class="ghost no-print" id="credito-btnExportExcel">⬇ Exportar Excel</button>
-            <button class="ghost no-print gestor-credito-only" id="credito-btnImportNotas" title="Relatório Acompanhamento de Pedidos do Sienge (PDF ou Excel), com as notas fiscais de cada pedido">⬆ Importar notas do Sienge</button>
+            <button class="ghost no-print mod-creditos-editar-only" id="credito-btnImportNotas" title="Relatório Acompanhamento de Pedidos do Sienge (PDF ou Excel), com as notas fiscais de cada pedido">⬆ Importar notas do Sienge</button>
             <input type="file" id="credito-fileNotas" accept=".pdf,.xlsx,.xls,.csv" style="display:none">
             <button class="ghost no-print" id="credito-btnPrint">🖨 Relatório</button>
           </div>
@@ -2263,7 +2291,7 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
         <label style="display:flex;gap:6px;align-items:center;margin-left:12px;"><input type="checkbox" class="capExibirConcluidos" style="width:auto"> Exibir pedidos concluídos</label>
         <span class="hint" id="pedidosOcultosInfo"></span>
       </div>
-      <button class="btn primary pode-lancar-cap-only" id="btnNovoPedido">+ Novo Pedido de Compra</button>
+      <button class="btn primary mod-cap-editar-only" id="btnNovoPedido">+ Novo Pedido de Compra</button>
     </div>
     <div class="card table-wrap">
       <table>
@@ -2284,7 +2312,7 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
         <select id="filtroObra"><option value="">Todas as obras</option></select>
         <input type="search" id="filtroBusca" placeholder="Buscar NF...">
       </div>
-      <button class="btn primary pode-lancar-cap-only" id="btnNovaEntrega">+ Nova Entrega</button>
+      <button class="btn primary mod-cap-editar-only" id="btnNovaEntrega">+ Nova Entrega</button>
     </div>
     <div class="card table-wrap">
       <table>
@@ -2311,7 +2339,7 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
       <div class="filters">
         <span class="hint">Devoluções ao fornecedor e estornos de entregas</span>
       </div>
-      <button class="btn primary pode-lancar-cap-only" id="btnNovaDevolucao">+ Nova Devolução / Estorno</button>
+      <button class="btn primary mod-cap-editar-only" id="btnNovaDevolucao">+ Nova Devolução / Estorno</button>
     </div>
     <div class="card table-wrap">
       <table>
@@ -2700,11 +2728,11 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
         <div class="ctr-seg" id="ctrSegHor"><button data-h="7">7 dias</button><button data-h="15">15 dias</button><button data-h="30" class="on">30 dias</button><button data-h="60">60 dias</button><button data-h="90">90 dias</button></div>
         <select id="ctrAgResp"><option value="">Todos os responsáveis</option></select>
         <select id="ctrAgOrig"><option value="">Critério cadastrado ou padrão</option><option value="cad">Só cadastrados</option><option value="pad">Só usando o padrão</option></select>
-        <button class="btn small gestor-credito-only" id="ctrLtBtn">Critério em lote</button>
+        <button class="btn small mod-contratos-editar-only" id="ctrLtBtn">Critério em lote</button>
         <button class="btn small" id="ctrAgExp">Exportar Excel</button>
         <span class="ctr-count" id="ctrAgCount"></span>
       </div>
-      <div class="ctr-card gestor-credito-only ctr-lote" id="ctrLote" hidden>
+      <div class="ctr-card mod-contratos-editar-only ctr-lote" id="ctrLote" hidden>
         <header><h3>Aplicar critério em lote</h3><p>Vale para os contratos ativos do filtro atual (empresa, obra, responsável)</p></header>
         <div class="ctr-body ctr-frm" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
           <label>Periodicidade<select id="ctrLtPer"><option>Mensal</option><option>Quinzenal</option><option>Semanal</option></select></label>
@@ -2760,7 +2788,7 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
   <section class="tab-panel" id="tab-contratos-importar">
     <div class="ctr-head"><h2>Importar e regras<span class="ctr-sub">Relatório de contratos do Sienge e limites dos alertas</span></h2></div>
     <div class="ctr-state"></div>
-    <div class="gestor-credito-only section" style="margin-bottom:16px">
+    <div class="mod-contratos-editar-only section" style="margin-bottom:16px">
       <label class="file-drop" id="ctrDrop" style="display:block;position:relative">
         <input type="file" id="ctrFile" accept=".xlsx,.xls">
         <b>Importar relatório de contratos do Sienge</b><br>
@@ -2768,7 +2796,7 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
       </label>
       <div class="ctr-msg" id="ctrImpMsg"></div>
     </div>
-    <p class="ctr-note ctr-logged logged-non-gestor" id="ctrSoGestor">A importação é feita por administradores e supervisores.</p>
+    <p class="ctr-note sem-mod-contratos-editar-only" id="ctrSoGestor">A importação é feita por quem edita Contratos.</p>
     <div class="ctr-card admin-only ctr-notif" style="margin-bottom:16px">
       <header><h3>Notificação por WhatsApp</h3><p>Dias úteis às 07:30: críticos quando houver novidade; segunda-feira, resumo semanal</p></header>
       <div class="ctr-body">
@@ -2843,8 +2871,8 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
   <section class="tab-panel" id="tab-consumo">
     <div class="ctr-head"><h2>Aplicação<span class="ctr-sub">Insumos apropriados em cada equipamento e veículo (Apropriações de Insumos), ligados à solicitação, ao pedido de compra e à nota fiscal</span></h2>
       <div class="pxr-filtros">
-        <label class="btn small primary pxr-arq" title="Relatório &quot;Apropriações de Insumos&quot; do Sienge (.xlsx), um arquivo por obra. Pode escolher vários de uma vez.">Importar apropriações (.xlsx)<input type="file" id="cpaArq" accept=".xlsx,.xls" multiple></label>
-        <label class="btn small pxr-arq" title="Relatório de solicitações do Sienge (.xlsx) com &quot;Observação da solicitação&quot; e &quot;Cód. insumo&quot;: liga cada insumo apropriado à SC e, pelo nº da SC, ao pedido de compra e à nota fiscal do painel">Importar solicitações (.xlsx)<input type="file" id="cpaArqSc" accept=".xlsx,.xls"></label>
+        <label class="btn small primary pxr-arq mod-frotas-editar-only" title="Relatório &quot;Apropriações de Insumos&quot; do Sienge (.xlsx), um arquivo por obra. Pode escolher vários de uma vez.">Importar apropriações (.xlsx)<input type="file" id="cpaArq" accept=".xlsx,.xls" multiple></label>
+        <label class="btn small pxr-arq mod-frotas-editar-only" title="Relatório de solicitações do Sienge (.xlsx) com &quot;Observação da solicitação&quot; e &quot;Cód. insumo&quot;: liga cada insumo apropriado à SC e, pelo nº da SC, ao pedido de compra e à nota fiscal do painel">Importar solicitações (.xlsx)<input type="file" id="cpaArqSc" accept=".xlsx,.xls"></label>
         <button class="btn small" type="button" id="cpaRel" title="Relatório analítico por aplicação, com filtro por tipo de despesa, para imprimir ou exportar em Excel">Relatório analítico</button>
         <button class="btn small" type="button" id="cpaExp">Exportar Excel</button>
       </div>
@@ -2951,7 +2979,7 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
         <label>De <input type="month" id="pxrDe"></label>
         <label>até <input type="month" id="pxrAte"></label>
         <select id="pxrObra" aria-label="Obra"><option value="">Todas as obras</option></select>
-        <label class="btn small pxr-arq" title="Relatório de títulos a pagar por data de vencimento, exportado do Sienge em .csv">Importar contas a pagar<input type="file" id="pxrFinArq" accept=".csv,.txt"></label>
+        <label class="btn small pxr-arq mod-financeiro-editar-only" title="Relatório de títulos a pagar por data de vencimento, exportado do Sienge em .csv">Importar contas a pagar<input type="file" id="pxrFinArq" accept=".csv,.txt"></label>
         <button class="btn small" id="pxrExp">Exportar Excel</button>
       </div>
     </div>
@@ -3012,8 +3040,8 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
         <select id="cpgSit" aria-label="Situação"><option value="">Vencidos e a vencer</option><option value="venc">Só vencidos</option><option value="avencer">Só a vencer</option></select>
         <input type="search" id="cpgBusca" placeholder="Credor ou documento" aria-label="Credor ou documento" style="max-width:200px">
         <label title="Limita as PCT de cada contrato ao saldo que ele ainda pode medir"><input type="checkbox" id="cpgAjuste" checked> Ajustar PCT pelo saldo dos contratos</label>
-        <label class="btn small pxr-arq" title="Relatório de títulos a pagar por data de vencimento, exportado do Sienge em .csv">Importar contas a pagar<input type="file" id="cpgArq" accept=".csv,.txt"></label>
-        <label class="btn small pxr-arq" title="Complemento: relatório de títulos do Sienge (.xlsx, uma linha por título, com empresa, origem, ciência, anexo, observação...)">Importar títulos (complemento)<input type="file" id="cpgArqTit" accept=".xlsx,.xls"></label>
+        <label class="btn small pxr-arq mod-financeiro-editar-only" title="Relatório de títulos a pagar por data de vencimento, exportado do Sienge em .csv">Importar contas a pagar<input type="file" id="cpgArq" accept=".csv,.txt"></label>
+        <label class="btn small pxr-arq mod-financeiro-editar-only" title="Complemento: relatório de títulos do Sienge (.xlsx, uma linha por título, com empresa, origem, ciência, anexo, observação...)">Importar títulos (complemento)<input type="file" id="cpgArqTit" accept=".xlsx,.xls"></label>
         <button class="btn small" id="cpgExp">Exportar Excel</button>
       </div>
     </div>
@@ -3276,11 +3304,11 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
   </div>
 </div>
 
-<script src="painel/base.js?v=06d5b65d"></script>
+<script src="painel/base.js?v=bb9c0382"></script>
 <script src="painel/ranking-fornecedores.js?v=069e03bf"></script>
-<script src="painel/cotacoes-creditos.js?v=b6bc2086"></script>
+<script src="painel/cotacoes-creditos.js?v=915dcff2"></script>
 
-<script src="painel/login.js?v=e3466f48"></script>
+<script src="painel/login.js?v=95798f6e"></script>
 
 <!-- Validador Email: o botão só aparece para quem tem linha em validador_email_acesso (RLS: cada um só vê a própria). -->
 <script>
@@ -3305,7 +3333,7 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
 </script>
 
 <!-- ===================== CAP (Controle de Saldo CAP) — script isolado em IIFE, embutido em #tab-creditos-cap ===================== -->
-<script src="painel/cap-asfalto.js?v=4e76a4f2"></script>
+<script src="painel/cap-asfalto.js?v=5bc2495e"></script>
 <!-- ===== JARVIS · assistente de voz/texto do Painel de Suprimentos ===== -->
 
 <style>
@@ -3565,10 +3593,10 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
 </aside>
 <div id="ctrFiltros"><span class="ctr-pos">Posição <b id="ctrPosData">—</b></span><select id="ctrEmp" aria-label="Empresa"></select><select id="ctrObra" aria-label="Obra"></select></div>
 
-<script src="painel/contratos.js?v=3af9bd30"></script>
+<script src="painel/contratos.js?v=969b89ff"></script>
 
 
-<script src="painel/previsto-realizado.js?v=1676e216"></script>
+<script src="painel/previsto-realizado.js?v=0afb1190"></script>
 
 <!-- ===================== CHAT DO PAINEL (usuários logados) ===================== -->
 <div class="chat-scrim" id="chatScrim"></div>
@@ -3927,10 +3955,10 @@ html[data-tema="estoque"] .cpa-date{color-scheme:light;}
 .cpa-sem>summary .n{color:var(--text-dim);}
 .cpa-novo{display:inline-block;font:600 10px var(--font-mono);color:var(--blue);border:1px solid rgba(76,141,255,.45);border-radius:3px;padding:0 4px;margin-right:2px;}
 </style>
-<script src="painel/consumo-aplicacao.js?v=b001d7ad"></script>
+<script src="painel/consumo-aplicacao.js?v=b3275645"></script>
 <script src="painel/icones-navegacao.js?v=b50a4fa5"></script>
 <script src="fornecedor-ficha.js"></script>
-<script src="cotacao-certame.js?v=20261130"></script>
+<script src="cotacao-certame.js?v=20261202"></script>
 <script src="central-acessos.js?v=7"></script>
 <script>
   // Solicitações → Cotação: leva as linhas filtradas para um novo certame

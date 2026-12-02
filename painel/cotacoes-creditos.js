@@ -880,7 +880,7 @@ function renderTable(){
         <td>R$ ${fmtMoney(r.frete||0)}</td>
         <td class="price-cell">R$ ${fmtMoney(total)}</td>
         <td class="txt">${esc(r.local)}</td>
-        <td style="white-space:nowrap;"><button class="ghost pode-editar-cotacao-only" data-edit-id="${esc(r.id)}">Editar</button> <button class="danger admin-only" data-id="${esc(r.id)}">Excluir</button></td>
+        <td style="white-space:nowrap;"><button class="ghost mod-criticos-editar-only" data-edit-id="${esc(r.id)}">Editar</button> <button class="danger admin-only" data-id="${esc(r.id)}">Excluir</button></td>
       </tr>`;
     }).join('');
   }
@@ -1639,7 +1639,7 @@ async function enviarAnexosCredito(creditoId, files){
 }
 function anexoChipHtml(a){
   const meta = [fmtTamanhoArquivo(a.tamanho), a.enviadoEm ? `enviado em ${fmtBRDate(String(a.enviadoEm).slice(0,10))}` : ''].filter(Boolean).join(' · ');
-  return `<span class="cr-anexo-chip">📎 <a data-abrir-anexo="${a.id}" title="${esc(a.nome)}${meta?` (${esc(meta)})`:''} — abrir em nova aba">${esc(a.nome)}</a><button class="credito-toggle no-print" data-baixar-anexo="${a.id}" title="Baixar">⬇</button><button class="credito-toggle gestor-credito-only no-print" data-del-anexo="${a.id}" title="Excluir anexo">✕</button></span>`;
+  return `<span class="cr-anexo-chip">📎 <a data-abrir-anexo="${a.id}" title="${esc(a.nome)}${meta?` (${esc(meta)})`:''} — abrir em nova aba">${esc(a.nome)}</a><button class="credito-toggle no-print" data-baixar-anexo="${a.id}" title="Baixar">⬇</button><button class="credito-toggle mod-creditos-editar-only no-print" data-del-anexo="${a.id}" title="Excluir anexo">✕</button></span>`;
 }
 function ligarAcoesAnexos(root){
   root.querySelectorAll('[data-abrir-anexo]').forEach(a=>a.addEventListener('click', ()=> abrirAnexoCredito(a.getAttribute('data-abrir-anexo'))));
@@ -2363,7 +2363,7 @@ let reconciliandoVinculos = false;
 // essa atualização — para os demais, a leitura acontece normal, só a
 // escrita fica pulada (RLS bloquearia mesmo).
 async function reconciliarVinculosComNotasFiscais(){
-  const ehGestor = document.body.classList.contains('is-admin') || document.body.classList.contains('is-supervisor');
+  const ehGestor = typeof window.moduloPode === 'function' && window.moduloPode('creditos', true);
   if(!ehGestor || reconciliandoVinculos) return;
   if(!vinculosCredito || !vinculosCredito.length) return;
   // previstos (aguardando/parciais) e também realizados — o realizado segue
@@ -2801,7 +2801,7 @@ function renderCreditos(){
       </td>
       <td><span class="saldo-pill ${saldo>0.005?'pos':'zero'}">R$ ${fmtMoney(saldo)}</span><span class="cr-sub">${pctTxt(Math.max(0,saldo),c.valorTotal)} do crédito</span>${trTx.para.map(x=>`<span class="cr-sub" title="Os pedidos vinculados passaram do valor deste crédito; o excedente foi abatido do crédito seguinte do mesmo credor e obra">R$ ${fmtMoney(x.valor)} excedente → ${esc(x.nome)}</span>`).join('')}${trTx.de.map(x=>`<span class="cr-sub" title="Excedente de um crédito anterior do mesmo credor e obra, abatido deste">inclui R$ ${fmtMoney(x.valor)} excedente de ${esc(x.nome)}</span>`).join('')}</td>
       <td>${c.dataDisponibilidade?fmtBRDate(c.dataDisponibilidade):'—'}</td>
-      <td class="no-print cr-acoes">${anexosCreditoDisponivel ? `<button class="ghost gestor-credito-only" data-anexar-credito="${c.id}" title="Anexar o relatório/documento de origem do crédito (PDF, planilha, imagem... até 20 MB)" ${enviando?'disabled':''}>${enviando?'Enviando…':'📎 Anexar'}</button> ` : ''}<button class="ghost gestor-credito-only" data-edit-credito="${c.id}">Editar</button> <button class="danger gestor-credito-only" data-del-credito="${c.id}">Excluir</button></td>
+      <td class="no-print cr-acoes">${anexosCreditoDisponivel ? `<button class="ghost mod-creditos-editar-only" data-anexar-credito="${c.id}" title="Anexar o relatório/documento de origem do crédito (PDF, planilha, imagem... até 20 MB)" ${enviando?'disabled':''}>${enviando?'Enviando…':'📎 Anexar'}</button> ` : ''}<button class="ghost mod-creditos-editar-only" data-edit-credito="${c.id}">Editar</button> <button class="danger mod-creditos-editar-only" data-del-credito="${c.id}">Excluir</button></td>
     </tr>`;
     // ---- detalhe: pedidos vinculados ----
     let tPrev=0,tFat=0,tRes=0,tEf=0,tNf=0;
@@ -2833,7 +2833,7 @@ function renderCreditos(){
           <td class="num">${nfs}${!ant && fat>0.005 && ped && Math.abs(ped.valorTotal-fat)>0.005 ? `<span class="cr-sub">considerado: R$ ${fmtMoney(fat)}</span>`:''}</td>
           <td class="num">${ant ? (sNf>0.005 ? `<span class="cr-nfctl">NF a receber (controle)</span>R$ ${fmtMoney(sNf)}` : '<span class="cr-nfctl">NF completa</span>') : res>0.005?`R$ ${fmtMoney(res)}`:'—'}</td>
           <td class="num"><b>R$ ${fmtMoney(ef)}</b></td>
-          <td class="no-print"><button class="credito-toggle gestor-credito-only" data-edit-vinculo="${v.id}" title="Editar vínculo">✎</button><button class="credito-toggle gestor-credito-only" data-del-vinculo="${v.id}" title="Remover vínculo">✕</button></td>
+          <td class="no-print"><button class="credito-toggle mod-creditos-editar-only" data-edit-vinculo="${v.id}" title="Editar vínculo">✎</button><button class="credito-toggle mod-creditos-editar-only" data-del-vinculo="${v.id}" title="Remover vínculo">✕</button></td>
         </tr>`;
     }).join('');
     html += `<tr class="credito-detail-row ${isOpen?'open':''}"><td colspan="7">
@@ -2988,7 +2988,7 @@ function renderVinculosLista(){
       <td>R$ ${fmtMoney(vinculoValorEfetivo(v))}</td>
       <td>${v.dataVinculo?fmtBRDate(v.dataVinculo):'—'}</td>
       <td class="txt">${esc(v.observacao)||'—'}</td>
-      <td class="no-print"><button class="ghost" data-ver-pedido-vinculado="${esc(v.numPedido)}">Ver pedido</button> <button class="ghost gestor-credito-only" data-edit-vinculo-lista="${v.id}">Editar</button>${v.status==='previsto' ? ` <button class="ghost gestor-credito-only" data-cancel-vinculo-lista="${v.id}" title="Libera o valor reservado sem excluir o histórico">Cancelar</button>` : ''} <button class="danger gestor-credito-only" data-del-vinculo-lista="${v.id}">Excluir</button></td>
+      <td class="no-print"><button class="ghost" data-ver-pedido-vinculado="${esc(v.numPedido)}">Ver pedido</button> <button class="ghost mod-creditos-editar-only" data-edit-vinculo-lista="${v.id}">Editar</button>${v.status==='previsto' ? ` <button class="ghost mod-creditos-editar-only" data-cancel-vinculo-lista="${v.id}" title="Libera o valor reservado sem excluir o histórico">Cancelar</button>` : ''} <button class="danger mod-creditos-editar-only" data-del-vinculo-lista="${v.id}">Excluir</button></td>
     </tr>`;
   }).join('');
 

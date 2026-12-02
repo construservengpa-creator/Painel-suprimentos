@@ -99,6 +99,7 @@ async function carregarContasPagar(){
 }
 function finMsg(t,ok){['pxrFinMsg','cpgMsg'].forEach(id=>{const m=$(id);m.innerHTML=t;m.className='ctr-msg on '+(ok?'ok':'err')})}
 async function importarContasPagar(f){
+  if(!podeImportarFin()){finMsg('Seu acesso ao Financeiro é só de consulta.');return}
   finMsg('Lendo '+esc(f.name)+'…',true);
   try{
     const x=Object.assign(lerContasPagar(await f.arrayBuffer()),{nome_arquivo:f.name});
@@ -176,6 +177,7 @@ async function carregarTitulosCompl(){
   CT=x;
 }
 async function importarTitulosCompl(f){
+  if(!podeImportarFin()){finMsg('Seu acesso ao Financeiro é só de consulta.');return}
   finMsg('Lendo '+esc(f.name)+'…',true);
   try{
     await garantirXLSX();
@@ -967,13 +969,14 @@ $('pxrDXls').onclick=()=>{if(painel.exportar)painel.exportar()};
 $('pxrDrawer').addEventListener('click',e=>{const b=e.target.closest('[data-lim]');if(b)limitePainel(b.dataset.lim)});$('pxrScrim').onclick=fecharComposicao;
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('pxrDrawer').classList.contains('on'))fecharComposicao()});
 $('pxrFinArq').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)importarContasPagar(f)};
-// Financeiro é só de admin e supervisor: quem perde o acesso (saiu, trocou
-// de usuário) e está numa das abas volta para a visão geral
-const gestor=()=>document.body.classList.contains('is-admin')||document.body.classList.contains('is-supervisor');
+// Financeiro: módulo financeiro (ver; importar = editar). Quem perde o acesso
+// (saiu, trocou de usuário) e está numa das abas vai para a primeira aba liberada
+const gestor=()=>(typeof window.moduloPode==='function'&&window.moduloPode('financeiro'));
+const podeImportarFin=()=>(typeof window.moduloPode==='function'&&window.moduloPode('financeiro',true));
 document.addEventListener('perfil-atualizado',()=>{
   if(gestor()||!['tab-pxr','tab-cpg'].some(id=>$(id).classList.contains('active')))return;
   fecharComposicao();
-  const inicio=document.querySelector('.tab-btn[data-tab="overview"]');if(inicio)inicio.click();
+  const inicio=window.primeiraAbaLiberada&&window.primeiraAbaLiberada();if(inicio)inicio.click();
 });
 window.PXR={show,showCpg,refresh,recarregarFinanceiro:()=>{cpCarregado=false;CP=null;CT=null;if($('tab-pxr').classList.contains('active'))show();if($('tab-cpg').classList.contains('active'))showCpg()}};
 })();

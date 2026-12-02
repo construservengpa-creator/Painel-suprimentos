@@ -3621,7 +3621,7 @@ function renderPiTable(items, container){
     return;
   }
   let html = `<div class="table-scroll"><table class="data"><thead><tr>
-    <th>Origem</th><th>Obra</th><th>Material</th><th>Insumo</th><th>Fornecedor</th><th>Pedido</th><th>Qtd.</th><th>Data prevista</th><th>Status</th><th class="pode-editar-cotacao-only"></th>
+    <th>Origem</th><th>Obra</th><th>Material</th><th>Insumo</th><th>Fornecedor</th><th>Pedido</th><th>Qtd.</th><th>Data prevista</th><th>Status</th><th class="mod-criticos-editar-only"></th>
   </tr></thead><tbody>`;
   items.forEach(it=>{
     html += `<tr class="${rowClass(it.status)}">
@@ -3634,7 +3634,7 @@ function renderPiTable(items, container){
       <td>${esc(it.qtd)} ${esc(it.unidade)}</td>
       <td>${it.data?fmtDate(it.data):'—'}</td>
       <td>${badge(it.status, prazoLabel(it.status,it.data))}</td>
-      <td class="pode-editar-cotacao-only">${botaoEntregaCentro(it)}</td>
+      <td class="mod-criticos-editar-only">${botaoEntregaCentro(it)}</td>
     </tr>`;
   });
   html += `</tbody></table></div>`;
@@ -3645,7 +3645,7 @@ function renderPiTable(items, container){
 function botaoEntregaCentro(it){
   if(!it.chaveEntrega) return '';
   const rotulo = it.obraOriginal ? '↪ alterar' : '↪ outro CC';
-  return ` <button class="cc-add-btn pode-editar-cotacao-only" data-entrega-cc="${esc(it.chaveEntrega)}" title="Registrar que a entrega deste item vai acontecer em outro centro de custo">${rotulo}</button>`;
+  return ` <button class="cc-add-btn mod-criticos-editar-only" data-entrega-cc="${esc(it.chaveEntrega)}" title="Registrar que a entrega deste item vai acontecer em outro centro de custo">${rotulo}</button>`;
 }
 let entregaCentroItem = null;
 function abrirEntregaCentro(chave){
@@ -4507,6 +4507,12 @@ document.querySelectorAll('.tab-btn').forEach(btn=>{
     document.querySelectorAll('.tab-panel').forEach(p=>p.classList.remove('active'));
     btn.classList.add('active');
     var targetTab = btn.getAttribute('data-tab');
+    // cabeçalho de grupo cuja aba própria o perfil não alcança (ex.: Suprimentos
+    // sem o módulo de solicitações): abre a primeira aba liberada do grupo
+    if(window.abaLiberada && !window.abaLiberada(targetTab) && btn.closest('.nav-group')){
+      var alt = window.primeiraAbaLiberada(btn.closest('.nav-group'));
+      if(alt){ targetTab = alt.getAttribute('data-tab'); alt.classList.add('active'); }
+    }
     document.getElementById('tab-'+targetTab).classList.add('active');
     var desenhouAgora = typeof renderAbaSePendente === 'function' && renderAbaSePendente(targetTab);
     if(targetTab === 'creditos-dashboard' && typeof renderCreditosDashboard === 'function') renderCreditosDashboard();

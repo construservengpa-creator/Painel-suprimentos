@@ -63,7 +63,8 @@ const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;'
 const days=(a,b)=>Math.round((b-a)/DAY);
 const plural=(n,s,p)=>n+' '+(Math.abs(n)===1?s:p);
 const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\*/g,'').trim().toLowerCase().replace(/\s+/g,' ');
-const isGestor=()=>document.body.classList.contains('is-admin')||document.body.classList.contains('is-supervisor');
+// lançar/editar em Contratos (módulo contratos · editar)
+const isGestor=()=>(typeof window.moduloPode==='function'&&window.moduloPode('contratos',true));
 const isAdmin=()=>document.body.classList.contains('is-admin');
 
 /* ---------- leitura do relatório do Sienge ---------- */
@@ -413,7 +414,7 @@ function renderRules(){
 function msg(t,ok){const m=$('#ctrImpMsg');m.innerHTML=t;m.className='ctr-msg on '+(ok?'ok':'err')}
 async function importFile(f){
   try{await garantirXLSX()}catch(e){msg(esc(e.message));return}
-  if(!isGestor()){msg('Só administradores e supervisores importam o relatório.');return}
+  if(!isGestor()){msg('Seu acesso a Contratos é só de consulta: a importação é de quem edita Contratos.');return}
   msg('Lendo '+esc(f.name)+'…',true);
   try{
     const wb=XLSX.read(await f.arrayBuffer(),{type:'array',cellDates:false});
@@ -866,7 +867,7 @@ function show(tab){
 }
 window.CTR={show,reload:loadAll,ensure,pxr,dados:()=>({estado:STATE,lista:ALL,aditivos:AD,dataRef:POS?POS.data_ref:null})};
 window.refreshContratosAposLogin=function(){if(window.PXR&&window.PXR.recarregarFinanceiro)window.PXR.recarregarFinanceiro();loadedOnce=false;POS=null;SNAPS=[];AD={};CRIT={};ALL=[];STATE='idle';updatePill();
-  if(document.body.classList.contains('is-logged')&&!document.body.classList.contains('is-convidado'))loadAll();else{STATE='nologin';paintState()}};
+  if(document.body.classList.contains('is-logged')&&(typeof window.moduloPode==='function'&&window.moduloPode('contratos')))loadAll();else{STATE='nologin';paintState()}};
 
 $('#ctrEmp').onchange=()=>{refreshFilters();limC=150;render()};
 $('#ctrObra').onchange=()=>{limC=150;render()};

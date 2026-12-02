@@ -230,51 +230,9 @@ body.is-admin .logged-non-admin-only{ display:none !important; }
 body:not(.is-logged) .logged-non-admin-only{ display:none !important; }
 .anon-only{ display:block; }
 body.is-logged .anon-only{ display:none !important; }
-/* Controle de Crédito: visível para admin e supervisor (ambos podem lançar
-   crédito e vincular pedido); exclusão continua restrita a admin via .admin-only. */
-.gestor-credito-only{ display:none !important; }
-body.is-admin .gestor-credito-only, body.is-supervisor .gestor-credito-only{ display:inline-block !important; }
-body.is-admin .section.gestor-credito-only, body.is-supervisor .section.gestor-credito-only{ display:block !important; }
-.logged-non-gestor-only{ display:block; }
-body.is-admin .logged-non-gestor-only, body.is-supervisor .logged-non-gestor-only{ display:none !important; }
-body:not(.is-logged) .logged-non-gestor-only{ display:none !important; }
-/* Cotação de Insumos Críticos: lançar preço é liberado para admin,
-   supervisor ou operador — um visitante logado (sem nenhum desses papéis)
-   só tem leitura, igual a um visitante anônimo. */
-.pode-lancar-cotacao-only{ display:none !important; }
-body.is-admin .pode-lancar-cotacao-only, body.is-supervisor .pode-lancar-cotacao-only, body.is-operador .pode-lancar-cotacao-only, body.is-operador-avancado .pode-lancar-cotacao-only{ display:block !important; }
-/* Dentro das ações de linha do CAP, o botão fica ao lado de outros botões
-   (editar, excluir) — precisa continuar inline-block, não ocupar a linha
-   toda como o padrão acima faz para os cards de formulário. */
-body.is-admin #tab-creditos-cap .row-actions .pode-lancar-cotacao-only,
-body.is-supervisor #tab-creditos-cap .row-actions .pode-lancar-cotacao-only,
-body.is-operador #tab-creditos-cap .row-actions .pode-lancar-cotacao-only{ display:inline-block !important; }
-/* Edição de preço já lançado na Cotação: admin, supervisor ou operador
-   avançado (operador comum só lança). Fica nas ações da linha, ao lado do
-   botão de excluir, por isso inline-block. */
-.pode-editar-cotacao-only{ display:none !important; }
-body.is-admin .pode-editar-cotacao-only, body.is-supervisor .pode-editar-cotacao-only, body.is-operador-avancado .pode-editar-cotacao-only{ display:inline-block !important; }
-.logged-non-lancador-only{ display:none; }
-body.is-logged:not(.is-admin):not(.is-supervisor):not(.is-operador):not(.is-operador-avancado) .logged-non-lancador-only{ display:block !important; }
-/* Botão "Controle de CAP" (submenu Suprimentos › Insumos críticos): só aparece pra quem tem CAP
-   mas não é gestor (só operador avançado) — pra essa pessoa, o menu
-   "Controle de Crédito" (com o resumo misto e "Crédito entre Obras",
-   que ela não vê) fica escondido, e o CAP vai direto como item do
-   menu, sem submenu nem resumo intermediário. Operador comum não tem
-   acesso ao CAP. Admin/supervisor continuam vendo o CAP dentro do menu
-   "Controle de Crédito" (.gestor-credito-only), então não precisam
-   também deste botão avulso. */
-/* Frotas (Apropriação e Aplicação): mesma regra do Controle de CAP —
-   admin, supervisor ou operador avançado (temaLiberado('cap')). No
-   servidor, a tabela consumo_apropriacoes usa private.tema_liberado(…,'cap'). */
-body:not(.is-admin):not(.is-supervisor):not(.is-operador-avancado) .frotas-acesso{ display:none !important; }
-.cap-standalone-only{ display:none !important; }
-body.is-operador-avancado:not(.is-admin):not(.is-supervisor) .cap-standalone-only{ display:inline-block !important; }
-.pode-lancar-cap-only{ display:none !important; }
-body.is-admin .pode-lancar-cap-only, body.is-supervisor .pode-lancar-cap-only, body.is-operador-avancado .pode-lancar-cap-only{ display:block !important; }
-body.is-admin #tab-creditos-cap .row-actions .pode-lancar-cap-only,
-body.is-supervisor #tab-creditos-cap .row-actions .pode-lancar-cap-only,
-body.is-operador-avancado #tab-creditos-cap .row-actions .pode-lancar-cap-only{ display:inline-block !important; }
+/* Lançar/editar e telas de cada módulo do menu: classes .mod-X-only,
+   .mod-X-editar-only e .sem-mod-X-editar-only, geradas junto de
+   window.MODULOS_PAINEL (acesso por módulo, supabase/painel_modulos.sql). */
 .file-drop{
   position:relative;
   display:flex;
@@ -1996,14 +1954,12 @@ table.data.pxr-tbl tr.cpg-cls.on td{background:var(--asphalt-3);}
 @media (max-width:1000px){.ctr-grid2{grid-template-columns:1fr;}}
 @media (max-width:640px){.ctr-dl{grid-template-columns:110px 1fr;}.ctr-frm{grid-template-columns:1fr;}}
 @media print{.ctr-drawer,.ctr-scrim{display:none;}}
-.logged-non-gestor{display:none;}
-body.is-logged:not(.is-admin):not(.is-supervisor) .logged-non-gestor{display:block;}
+
 
 table.data.ctr-tbl tr.ctr-agday td{background:var(--asphalt-3);font:600 12px var(--font-mono);color:var(--yellow);text-transform:capitalize;padding:7px 12px;cursor:default;}
 table.data.ctr-tbl tr.ctr-agday td span{color:var(--text-dim);font-weight:400;text-transform:none;margin-left:6px;}
 .ctr-lote{margin-bottom:16px;}
-body.is-admin .ctr-lote.gestor-credito-only,body.is-supervisor .ctr-lote.gestor-credito-only{display:block !important;}
-body.is-admin .ctr-lote.gestor-credito-only[hidden],body.is-supervisor .ctr-lote.gestor-credito-only[hidden]{display:none !important;}
+.ctr-lote[hidden]{display:none !important;}
 
 .ctr-frm label.ctr-chk{display:flex;flex-direction:row;align-items:center;gap:8px;color:var(--text);font-size:13px;}
 .ctr-frm label.ctr-chk input{width:auto;}

@@ -217,7 +217,7 @@ async function gravar(x){
 function msg(html,ok){const m=$('cpaMsg');m.innerHTML=html;m.className='ctr-msg on'+(ok===true?' ok':ok===false?' err':'')}
 
 async function importar(files){
-  if(!temAcesso()){msg('Sem acesso a Frotas.',false);return}
+  if(!podeImportar()){msg(temAcesso()?'Seu acesso a Frotas é só de consulta.':'Sem acesso a Frotas.',false);return}
   msg('Lendo '+files.length+' arquivo(s)…');
   try{await garantirXLSX()}catch(e){msg(esc(e.message),false);return}
   const ok=[],erros=[];let avisos='';
@@ -234,7 +234,7 @@ async function importar(files){
   st.sel=null;render();
 }
 async function importarSolicitacoes(f){
-  if(!temAcesso()){msg('Sem acesso a Frotas.',false);return}
+  if(!podeImportar()){msg(temAcesso()?'Seu acesso a Frotas é só de consulta.':'Sem acesso a Frotas.',false);return}
   msg('Lendo '+esc(f.name)+'… (arquivos grandes levam alguns segundos)');
   try{
     await garantirXLSX();
@@ -477,7 +477,9 @@ function perUi(B){
 }
 function vazio(html){$('cpaCorpo').style.display='none';let e=$('cpaVazio');if(!e){e=document.createElement('div');e.id='cpaVazio';e.className='empty-state';$('cpaCorpo').before(e)}e.style.display='';e.innerHTML=html}
 // Frotas segue a regra do Controle de CAP: admin, supervisor ou operador avançado
-const temAcesso=()=>typeof window.temaLiberado==='function'&&window.temaLiberado('cap');
+// Frotas: módulo frotas (ver); importar = frotas · editar
+const temAcesso=()=>(typeof window.moduloPode==='function'&&window.moduloPode('frotas'));
+const podeImportar=()=>(typeof window.moduloPode==='function'&&window.moduloPode('frotas',true));
 const SEM_ACESSO='<div class="es-icon">🔒</div><h3>Acesso restrito</h3><p>Frotas (Apropriação e Aplicação) é liberado para administradores, supervisores e operadores avançados — a mesma regra do Controle de CAP. Entre com um usuário com esse perfil.</p>';
 function render(){
   if(!$('tab-consumo').classList.contains('active'))return;
@@ -904,7 +906,7 @@ $('cpaRelModal').addEventListener('click',e=>{const b=e.target.closest('[data-pf
 $('cpaRelTodos').addEventListener('change',e=>$('cpaRelTd').querySelectorAll('input').forEach(i=>i.checked=e.target.checked));
 $('cpaRelTd').addEventListener('change',()=>{const I=[...$('cpaRelTd').querySelectorAll('input')];$('cpaRelTodos').checked=I.every(i=>i.checked)});
 document.addEventListener('perfil-atualizado',()=>{geracao++;carregado=false;carregando=null;OBRAS.clear();SCX=null;versao++;
-  if(!temAcesso()&&['tab-frotas','tab-consumo'].some(id=>$(id).classList.contains('active'))){const ini=document.querySelector('.tab-btn[data-tab="overview"]');if(ini)ini.click();return}
+  if(!temAcesso()&&['tab-frotas','tab-consumo'].some(id=>$(id).classList.contains('active'))){const ini=window.primeiraAbaLiberada&&window.primeiraAbaLiberada();if(ini)ini.click();return}
   render();renderDash()});
 
 
