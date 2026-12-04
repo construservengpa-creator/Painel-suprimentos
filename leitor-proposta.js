@@ -4,16 +4,22 @@
    Quando o fornecedor não preenche o link e manda a própria proposta
    (PDF do ERP dele, PDF escaneado, foto, planilha), o comprador escolhe o
    arquivo na tela "Lançar resposta" e o leitor:
-     1. envia o arquivo para a Edge Function ler-proposta (Claude lê o
-        documento, inclusive páginas que são imagem);
-     2. mostra o que foi lido: itens, preços, impostos (ICMS, IPI, ST, DIFAL),
-        NCM/CST/CFOP, prazos, pagamento, validade, frete, observações e
-        alertas — com conferência das contas (qtd × unitário, soma × total
-        impresso) e o vínculo de cada linha com um item do certame, que o
-        comprador pode trocar;
-     3. "Aplicar no lançamento" preenche os campos do formulário de resposta.
+     1. lê o arquivo no próprio navegador, sem custo e sem enviar a
+        proposta para fora: PDF com texto pelo pdf.js; PDF escaneado e foto
+        por OCR (Tesseract.js, português), depois de apagar as linhas da
+        tabela; planilha pelo XLSX;
+     2. interpreta as linhas (leitor-proposta-nucleo.js): acha em cada
+        linha os três números em que qtd × unitário = total (a conta escolhe
+        a leitura certa quando o OCR troca vírgula, ponto ou um dígito),
+        usa as colunas do cabeçalho, completa o número ilegível pelos outros
+        dois e confere a soma com o total impresso;
+     3. mostra o que foi lido: itens, preços, impostos (ICMS, IPI, ST, DIFAL),
+        NCM/CFOP, prazos, pagamento, validade, frete, observações e alertas,
+        com avisos por linha e o vínculo de cada linha com um item do
+        certame, que o comprador pode trocar;
+     4. "Aplicar no lançamento" preenche os campos do formulário de resposta.
    Nada é salvo pelo leitor: o comprador confere e clica em "Salvar resposta".
-   Banco/função: supabase/functions/ler-proposta (ver supabase/LER-PROPOSTA.md).
+   Veja supabase/LER-PROPOSTA.md.
    ============================================================ */
 (function(){
   'use strict';
@@ -63,59 +69,165 @@
   `;
   function estilo(){ if (!$('#lpCss')) { const s = document.createElement('style'); s.id = 'lpCss'; s.textContent = CSS; document.head.appendChild(s); } }
 
-  /* ---------- arquivo → corpo da requisição ---------- */
-  const lerB64 = blob => new Promise((ok, falha) => {
-    const fr = new FileReader();
-    fr.onload = () => ok(String(fr.result).replace(/^data:[^,]*,/, ''));
-    fr.onerror = () => falha(fr.error || new Error('Não consegui ler o arquivo.'));
-    fr.readAsDataURL(blob);
-  });
-  // fotos de celular passam de 5 MB: reduz para no máximo 2400 px (legível e dentro do limite da leitura)
-  async function reduzirImagem(file){
-    if (file.size < 3.5 * 1024 * 1024) return { tipo: file.type, base64: await lerB64(file) };
-    const url = URL.createObjectURL(file);
-    try {
-      const img = await new Promise((ok, falha) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => falha(new Error('Imagem inválida.')); i.src = url; });
-      const k = Math.min(1, 2400 / Math.max(img.naturalWidth, img.naturalHeight));
-      const cv = document.createElement('canvas');
-      cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k);
-      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
-      const blob = await new Promise(ok => cv.toBlob(ok, 'image/jpeg', 0.88));
-      return { tipo: 'image/jpeg', base64: await lerB64(blob) };
-    } finally { URL.revokeObjectURL(url); }
+  /* ---------- bibliotecas gratuitas (carregadas só quando usadas) ---------- */
+  function script(urls){
+    return new Promise((ok, falha) => {
+      let i = 0;
+      (function prox(){
+        if (i >= urls.length) return falha(new Error('Não consegui baixar o leitor (verifique a internet) — tente de novo.'));
+        const sc = document.createElement('script');
+        sc.src = urls[i++]; sc.onload = ok; sc.onerror = () => { sc.remove(); prox(); };
+        document.head.appendChild(sc);
+      })();
+    });
   }
-  async function corpoArquivo(file){
+  let _tess = null;
+  async function workerOcr(){
+    if (!window.Tesseract) await script(['https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js', 'https://unpkg.com/tesseract.js@5.1.1/dist/tesseract.min.js']);
+    if (!_tess) _tess = (async () => {
+      const w = await Tesseract.createWorker('por', 1);
+      await w.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' });
+      return w;
+    })().catch(e => { _tess = null; throw e; });
+    return _tess;
+  }
+  async function garantirPdfJs(){
+    if (typeof window.garantirPdf === 'function') await window.garantirPdf();
+    if (typeof pdfjsLib === 'undefined') {
+      await script(['https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js']);
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+  }
+
+  /* ---------- palavras → linhas (x e y de 0 a 1) ---------- */
+  function agruparLinhas(palavras, pg, tolY){
+    const ord = palavras.slice().sort((a, b) => a.yc - b.yc);
+    const linhas = [];
+    ord.forEach(p => {
+      const l = linhas.find(l => Math.abs(l.yc - p.yc) < Math.max(tolY, Math.min(l.h, p.h) * 0.45));
+      if (l) { l.toks.push(p); l.yc = (l.yc * (l.toks.length - 1) + p.yc) / l.toks.length; l.h = Math.max(l.h, p.h); }
+      else linhas.push({ pg, yc: p.yc, h: p.h, toks: [p] });
+    });
+    return linhas.map(l => ({ pg, y: l.yc, toks: l.toks.sort((a, b) => a.x0 - b.x0).map(t => ({ x0: t.x0, x1: t.x1, s: t.s })) }));
+  }
+
+  /* ---------- OCR: apaga as linhas da tabela antes de ler (sem isso o OCR confunde grade com letras) ---------- */
+  function limparGrade(cv){
+    const ctx = cv.getContext('2d'), w = cv.width, hgt = cv.height;
+    const img = ctx.getImageData(0, 0, w, hgt), d = img.data;
+    const esc = new Uint8Array(w * hgt);
+    for (let k = 0, p = 0; k < w * hgt; k++, p += 4) esc[k] = (d[p] * 0.299 + d[p + 1] * 0.587 + d[p + 2] * 0.114) < 150 ? 1 : 0;
+    const apagar = new Uint8Array(w * hgt), minH = Math.round(w * 0.04), minV = Math.round(hgt * 0.028);
+    for (let y = 0; y < hgt; y++) { let x = 0; while (x < w) { if (!esc[y * w + x]) { x++; continue; } const s0 = x; while (x < w && esc[y * w + x]) x++; if (x - s0 >= minH) for (let k = s0; k < x; k++) apagar[y * w + k] = 1; } }
+    for (let x = 0; x < w; x++) { let y = 0; while (y < hgt) { if (!esc[y * w + x]) { y++; continue; } const s0 = y; while (y < hgt && esc[y * w + x]) y++; if (y - s0 >= minV) for (let k = s0; k < y; k++) apagar[k * w + x] = 1; } }
+    for (let k = 0, p = 0; k < w * hgt; k++, p += 4) { const v = esc[k] && !apagar[k] ? 0 : 255; d[p] = d[p + 1] = d[p + 2] = v; d[p + 3] = 255; }
+    ctx.putImageData(img, 0, 0);
+    return cv;
+  }
+  async function ocrCanvas(cv, pg){
+    const w = await workerOcr();
+    const { data } = await w.recognize(limparGrade(cv), {}, { blocks: true, text: false });
+    const palavras = [];
+    const mediana = arr => { const o = arr.slice().sort((a, b) => a - b); return o.length ? o[Math.floor(o.length / 2)] : 0; };
+    (data.blocks || []).forEach(b => (b.paragraphs || []).forEach(p => (p.lines || []).forEach(l => {
+      const ws = (l.words || []).filter(wd => wd.text && wd.text.trim() && wd.confidence >= 15).map(wd => {
+        const bb = wd.bbox;
+        return { s: wd.text.trim(), x0: bb.x0 / cv.width, x1: bb.x1 / cv.width, yc: (bb.y0 + bb.y1) / 2 / cv.height, h: (bb.y1 - bb.y0) / cv.height };
+      });
+      // palavras da mesma linha do OCR ficam juntas: todas com o centro (mediana) da linha
+      const yl = mediana(ws.map(w => w.yc));
+      ws.forEach(w => { w.yc = yl; palavras.push(w); });
+    })));
+    if (!palavras.length && data.words) data.words.forEach(wd => { const bb = wd.bbox; palavras.push({ s: wd.text, x0: bb.x0 / cv.width, x1: bb.x1 / cv.width, yc: (bb.y0 + bb.y1) / 2 / cv.height, h: (bb.y1 - bb.y0) / cv.height }); });
+    // linhas do OCR muito próximas (uma linha da tabela quebrada em duas) se juntam
+    return agruparLinhas(palavras, pg, mediana(palavras.map(w => w.h)) * 0.55);
+  }
+  // largura boa para o OCR: ~3000 px (≈ 300 dpi numa folha A4 deitada)
+  function canvasDe(fonte, larg, alt, alvo){
+    const k = Math.min(4, Math.max(1, (alvo || 3000) / Math.max(larg, alt * 0.75)));
+    const cv = document.createElement('canvas');
+    cv.width = Math.round(larg * k); cv.height = Math.round(alt * k);
+    const ctx = cv.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.imageSmoothingQuality = 'high'; ctx.drawImage(fonte, 0, 0, cv.width, cv.height);
+    return cv;
+  }
+
+  /* ---------- arquivo → linhas ---------- */
+  async function linhasDoArquivo(file, aviso){
     const nome = file.name || 'proposta';
     if (/\.(xlsx|xls|ods|csv)$/i.test(nome)) {
       if (typeof window.garantirXLSX === 'function') await window.garantirXLSX();
       if (typeof XLSX === 'undefined') throw new Error('Leitor de planilhas indisponível. Salve a planilha em PDF e tente de novo.');
       const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
-      const texto = wb.SheetNames.map(n => {
-        const linhas = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: false, defval: '' })
-          .map(r => r.map(c => String(c).replace(/\s+/g, ' ').trim()).join(' | ').replace(/( \| )+$/, ''))
-          .filter(l => l.replace(/[\s|]/g, ''));
-        return `### Aba: ${n}\n` + linhas.join('\n');
-      }).join('\n\n');
-      return { nome, texto };
+      const linhas = [];
+      wb.SheetNames.forEach((n, pg) => {
+        const aoa = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: false, defval: '' });
+        const nc = Math.max(1, ...aoa.map(r => r.length));
+        aoa.forEach((r, y) => {
+          const toks = [];
+          r.forEach((c, x) => { const s = String(c).replace(/\s+/g, ' ').trim(); if (!s) return;
+            const ps = s.split(' '); ps.forEach((p, k) => toks.push({ x0: (x + k / ps.length * 0.9) / nc, x1: (x + (k + 1) / ps.length * 0.9) / nc, s: p })); });
+          if (toks.length) linhas.push({ pg: pg + 1, y: y / Math.max(1, aoa.length), toks });
+        });
+      });
+      return linhas;
     }
-    if (file.type === 'application/pdf' || /\.pdf$/i.test(nome)) return { nome, tipo: 'application/pdf', base64: await lerB64(file) };
-    if (/^image\/(png|jpeg|webp|gif)$/.test(file.type)) return Object.assign({ nome }, await reduzirImagem(file));
-    if (/^image\//.test(file.type)) return Object.assign({ nome }, await reduzirImagem(file)); // heic etc.: o navegador converte se souber abrir
+    if (file.type === 'application/pdf' || /\.pdf$/i.test(nome)) {
+      await garantirPdfJs();
+      const doc = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+      const linhas = [];
+      for (let pg = 1; pg <= doc.numPages; pg++) {
+        const page = await doc.getPage(pg);
+        const vp = page.getViewport({ scale: 1 });
+        const tc = await page.getTextContent();
+        const chars = tc.items.reduce((s, it) => s + (it.str || '').trim().length, 0);
+        if (chars >= 40) {
+          aviso(`Lendo o texto da página ${pg} de ${doc.numPages}…`);
+          const palavras = [];
+          tc.items.forEach(it => {
+            if (!it.str || !it.str.trim()) return;
+            const tr = pdfjsLib.Util.transform(vp.transform, it.transform);
+            const fs = Math.hypot(tr[2], tr[3]) || 8;
+            const x0 = tr[4], larg = it.width || it.str.length * fs * 0.5, n = it.str.length;
+            // separa as palavras de cada pedaço de texto, com a posição proporcional
+            let pos = 0;
+            it.str.split(/(\s+)/).forEach(p => {
+              if (p.trim()) palavras.push({ s: p, x0: (x0 + larg * pos / n) / vp.width, x1: (x0 + larg * (pos + p.length) / n) / vp.width, yc: (tr[5] - fs * 0.35) / vp.height, h: fs / vp.height });
+              pos += p.length;
+            });
+          });
+          linhas.push(...agruparLinhas(palavras, pg, 0.003));
+        } else {
+          aviso(`Página ${pg} de ${doc.numPages} é imagem: lendo com OCR (leva alguns segundos por página)…`);
+          // renderiza a ~144 dpi e amplia com suavização para ~3000 px: o pdf.js amplia escaneados "pixelados"
+          // quando renderiza direto em escala alta, e o OCR erra bem mais
+          const v2 = page.getViewport({ scale: Math.min(2, 3000 / vp.width) });
+          const cv = document.createElement('canvas'); cv.width = Math.round(v2.width); cv.height = Math.round(v2.height);
+          const ctx = cv.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
+          await page.render({ canvasContext: ctx, viewport: v2 }).promise;
+          linhas.push(...await ocrCanvas(canvasDe(cv, cv.width, cv.height), pg));
+        }
+      }
+      return linhas;
+    }
+    if (/^image\//.test(file.type)) {
+      aviso('Lendo a imagem com OCR…');
+      const url = URL.createObjectURL(file);
+      try {
+        const img = await new Promise((ok, falha) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => falha(new Error('Não consegui abrir a imagem (formato não suportado pelo navegador).')); i.src = url; });
+        return await ocrCanvas(canvasDe(img, img.naturalWidth, img.naturalHeight), 1);
+      } finally { URL.revokeObjectURL(url); }
+    }
     throw new Error('Formato não suportado. Envie PDF, foto (JPG/PNG) ou planilha (XLSX/CSV).');
   }
 
-  async function chamarFuncao(body){
-    const SB = window.SB;
-    if (!SB || !SB.functions) throw new Error('Sem conexão com o servidor.');
-    const { data, error } = await SB.functions.invoke('ler-proposta', { body });
-    if (error) {
-      let msg = error.message || 'Falha na leitura.';
-      try { const j = error.context && await error.context.json(); if (j && j.error) msg = j.error; } catch (_) {}
-      if (/Failed to send|not found|404/i.test(msg)) msg = 'A função ler-proposta ainda não foi publicada no Supabase (veja supabase/LER-PROPOSTA.md).';
-      throw new Error(msg);
-    }
-    if (data && data.error) throw new Error(data.error);
-    return data;
+  async function lerProposta(file, ctx, aviso){
+    if (!window.LEITOR_PROPOSTA_NUCLEO) throw new Error('leitor-proposta-nucleo.js não carregou.');
+    const linhas = await linhasDoArquivo(file, aviso);
+    aviso('Montando a proposta…');
+    const itens = (ctx.itens || []).map((i, k) => ({ id: i.id, ordem: i.ordem != null ? i.ordem : k, insumo: i.insumo, detalhe: i.detalhe || null, unidade: i.unidade || null, quantidade: Number(i.quantidade) }));
+    const leitura = window.LEITOR_PROPOSTA_NUCLEO.interpretar(linhas, itens);
+    return { leitura, itens_certame: itens, _linhas: linhas };
   }
 
   /* ---------- conferência ---------- */
@@ -130,6 +242,7 @@
       const it = porId.get(l.item_certame_id);
       if (it && !vazio(l.quantidade) && Math.abs(q - Number(it.quantidade)) > 1e-6) w.push(`quantidade ${num(q)} ≠ ${num(it.quantidade)} pedida no certame`);
       if (l.situacao === 'cotado' && vazio(l.preco_unitario)) w.push('marcada como cotada, mas sem preço unitário');
+      if (l.alerta_leitura) w.push(l.alerta_leitura);
       return Object.assign({}, l, { _k: k, _avisos: w });
     });
     // soma das linhas × total impresso
@@ -289,18 +402,17 @@
       if (!file) return;
       const res = box.querySelector('.lp-res');
       box.querySelector('.lp-aplicou').innerHTML = '';
-      res.innerHTML = `<div class="lp-carregando">⏳ Lendo “${h(file.name)}”… propostas longas ou escaneadas levam até 1–2 minutos.</div>`;
+      res.innerHTML = `<div class="lp-carregando">⏳ Lendo “${h(file.name)}”…</div>`;
+      const aviso = t => { const el = res.querySelector('.lp-carregando'); if (el) el.textContent = '⏳ ' + t; };
       try {
-        const arquivo = await corpoArquivo(file);
-        const R = await chamarFuncao({ convite_id: ctx.convite.id, arquivo });
-        if (!R || !R.leitura) throw new Error('A leitura voltou vazia.');
+        const R = await lerProposta(file, ctx, aviso);
         render(box, R, Object.assign({}, ctx, { bd, arquivo: file.name }));
       } catch (e) {
-        console.error('ler-proposta', e);
+        console.error('leitor-proposta', e);
         res.innerHTML = `<div class="lp-aviso" style="border-color:var(--red)">Não foi possível ler a proposta: ${h(e.message || e)}</div>`;
       }
     });
   }
 
-  window.LEITOR_PROPOSTA = { montar, _conferir: conferir };
+  window.LEITOR_PROPOSTA = { montar, ler: lerProposta, _conferir: conferir };
 })();

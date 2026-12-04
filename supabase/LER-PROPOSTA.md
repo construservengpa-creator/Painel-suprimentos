@@ -1,35 +1,35 @@
 # Leitor universal de propostas (certame)
 
-Quando o fornecedor **não preenche o link** do certame e manda a **própria proposta** (PDF do ERP dele, PDF escaneado, foto do celular, planilha), o comprador abre **Lançar resposta** (ou **✎ Editar resposta**) no certame e clica em **📄 Ler proposta do fornecedor**.
+Quando o fornecedor **não preenche o link** do certame e manda a **própria proposta** (PDF do ERP dele, PDF escaneado, foto do celular, planilha), o comprador abre **Lançar resposta** (ou **✎ Editar resposta**) no certame e escolhe o arquivo em **📄 Ler proposta do fornecedor**.
 
-1. O arquivo vai para a Edge Function `ler-proposta`, que lê o documento com o Claude (lê texto **e imagem**: os PDFs do Sisrev, por exemplo, são páginas escaneadas, sem texto).
-2. A tela mostra o que foi lido, para conferir:
-   - emitente, CNPJ, nº e data da proposta, cliente a quem foi feita;
-   - por linha: código, descrição, marca, quantidade, preço unitário e total, prazo, NCM, CST, CFOP, ICMS, IPI, ST, CBS/IBS (se houver), "não dispomos";
-   - condição de pagamento, prazo de entrega, validade (texto e data), frete CIF/FOB, totais impressos, partilha ICMS/DIFAL, faturamento por outro CNPJ;
-   - observações, mensagens fixas e **alertas** (base de troca, frete FOB, validade curta, IPI/ST por fora, quantidade diferente…);
-   - **conferência das contas**: qtd × unitário = total da linha, soma das linhas = total impresso, CNPJ da proposta = cadastro;
-   - **vínculo** de cada linha com um item do certame (por código, mesmo truncado, descrição, quantidade e ordem), com confiança alta/média/baixa. O comprador pode trocar o vínculo na lista.
-3. **Aplicar no lançamento** preenche o formulário de resposta (preço, marca, não fornece, CBS/IBS, observação do item, prazo, pagamento, validade, frete e observação geral). Opção **Somar IPI e ST ao preço unitário** (marcada quando a proposta tem IPI/ST): o mapa compara pelo custo real de compra.
-4. Nada é gravado pelo leitor. O comprador confere, informa o regime tributário e clica em **Salvar resposta** (o registro fica como `respondido_via = 'manual'`).
+**Sem custo e sem servidor.** Tudo roda no navegador do comprador. Não há chave de API, Edge Function nem cobrança por leitura, e a proposta não sai do computador.
 
-Formatos: PDF (com texto ou escaneado), JPG/PNG/WEBP, XLSX/XLS/CSV (a planilha vira texto no navegador). Fotos grandes são reduzidas para 2400 px antes do envio. Limite: 25 MB.
+## Como lê
 
-## Publicar
+| Arquivo | Leitura | Tempo típico |
+|---|---|---|
+| PDF com texto (gerado pelo ERP) | pdf.js: texto e posição de cada palavra | menos de 1 s |
+| PDF escaneado, foto (JPG/PNG/WEBP) | OCR Tesseract.js em português, depois de apagar as linhas da tabela e ampliar a imagem | 3 a 6 s por página |
+| XLSX, XLS, CSV, ODS | XLSX (planilha vira linhas e colunas) | instantâneo |
 
-1. Chave da API da Anthropic (console.anthropic.com → API Keys) no projeto `xuukjnpkltvgzjfgivnd` (painel_suprimentos):
-   **Project Settings → Edge Functions → Secrets** → `ANTHROPIC_API_KEY`.
-2. Publicar a função com **verify_jwt = true**:
-   ```bash
-   supabase functions deploy ler-proposta --project-ref xuukjnpkltvgzjfgivnd
-   ```
-3. Opcional: `LER_PROPOSTA_MODELO` para trocar o modelo (padrão `claude-opus-5-5`).
+Na primeira leitura por OCR o navegador baixa o Tesseract e o idioma português (cerca de 6 MB, CDN jsdelivr). Depois fica em cache.
 
-Sem o secret, o botão responde "falta o secret ANTHROPIC_API_KEY". Sem a função publicada, "a função ler-proposta ainda não foi publicada".
+O interpretador (`leitor-proposta-nucleo.js`) não depende do layout do fornecedor:
 
-## Segurança e custo
+1. **Linha de item = três números em que qtd × unitário = total.** Quando o OCR troca vírgula por ponto, perde o separador ou erra um dígito (6↔8, 3↔8, 1↔4…), a conta decide qual leitura vale.
+2. **Colunas do cabeçalho** (Item, Qtd, Código, Descrição, Marca, Unitário, Total, NCM, IPI, ICMS…): cada número fica na sua coluna. Se um dos três números ficou ilegível, é calculado pelos outros dois, com aviso na linha.
+3. **Soma das linhas × total impresso.** Se não fecha e há uma única linha com correção de dígito duvidosa cuja outra leitura fecha, ela é trocada, com aviso.
+4. Lê também: emitente e CNPJ, cliente, número e data, condição de pagamento, prazo de entrega (por item e geral), validade (texto e data), frete CIF/FOB, totais, IPI, ST, partilha ICMS/DIFAL, "não dispomos", observações e mensagens fixas (base de troca, faturamento por outro CNPJ…).
+5. **Vínculo** de cada linha com um item do certame: código (mesmo truncado ou com dígito trocado), descrição, quantidade e ordem, com confiança alta/média/baixa. O comprador pode trocar o vínculo na lista.
 
-- A função só lê os itens do certame com o login de quem chamou (RLS do painel). Quem não enxerga o convite não usa a leitura.
-- A chave da Anthropic fica só no secret da função; o navegador nunca a vê.
-- Custo aproximado por leitura: R$ 1 a R$ 3 (proposta de 4 a 7 páginas, 50 a 70 itens). Esforço de leitura `high`: prioriza acerto nos preços.
-- Se o serviço recusar um documento, a função tenta um modelo reserva automaticamente (fallback do servidor).
+## Na tela
+
+- Avisos por linha: conta que não fecha, número calculado, dígito corrigido, quantidade diferente da pedida.
+- Conferência da soma com o total impresso e do CNPJ com o cadastro do fornecedor.
+- **Aplicar no lançamento** preenche preço, marca, "não fornece", observação do item (com os avisos), prazo, pagamento, validade, frete e observação geral. Opção **Somar IPI e ST ao preço unitário**, para o mapa comparar pelo custo real.
+- Nada é gravado pelo leitor. O comprador confere, informa o regime tributário e clica em **Salvar resposta** (`respondido_via = 'manual'`).
+
+## Limites
+
+- OCR depende da imagem: foto torta, borrada ou com sombra lê pior. Toda linha lida por OCR passa pela conta qtd × unitário = total; o que não fecha aparece com aviso para conferir.
+- Testado com: EQUIMAQ (PDF com texto, 49 itens), REALPAV e INNOVA (Sisrev escaneado, 34 e 104 itens). Nos três, a soma lida bateu com o total impresso.

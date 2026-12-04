@@ -12,7 +12,7 @@
         Se o fornecedor responder por mensagem de texto, o comprador lança
         os preços manualmente ("Lançar resposta"). Se mandar a PRÓPRIA proposta
         (PDF, escaneado, foto, planilha), o leitor universal (leitor-proposta.js
-        + Edge Function ler-proposta) preenche o lançamento para conferência.
+        + leitor-proposta-nucleo.js, tudo no navegador, sem custo) preenche o lançamento para conferência.
      3. Mapa comparativo: itens × fornecedores, menor preço destacado,
         totais, cobertura, economia e sugestão automática do vencedor.
      4. Indicação do vencedor: por item ou global (lote), com justificativa
