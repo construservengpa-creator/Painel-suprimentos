@@ -10,7 +10,9 @@
         recebe um link exclusivo (cotacao.html?t=<token>) que abre dentro do
         próprio WhatsApp; ele preenche os preços e a resposta chega no banco.
         Se o fornecedor responder por mensagem de texto, o comprador lança
-        os preços manualmente ("Lançar resposta").
+        os preços manualmente ("Lançar resposta"). Se mandar a PRÓPRIA proposta
+        (PDF, escaneado, foto, planilha), o leitor universal (leitor-proposta.js
+        + Edge Function ler-proposta) preenche o lançamento para conferência.
      3. Mapa comparativo: itens × fornecedores, menor preço destacado,
         totais, cobertura, economia e sugestão automática do vencedor.
      4. Indicação do vencedor: por item ou global (lote), com justificativa
@@ -999,19 +1001,21 @@
     const regimeAtual = c.regime_tributario || (window.FICHA_FORN ? window.FICHA_FORN.regimeCotacao(f) : null);
     const alqPadrao = (x, k) => x[k] != null ? pct(x[k]) : (!editando && f[k + '_padrao'] != null ? pct(f[k + '_padrao']) : '');
     const bd = modal(`${editando ? 'Editar resposta' : 'Lançar resposta'} — ${f.nome}`, `
+      ${window.LEITOR_PROPOSTA ? '<div id="mlLeitor"></div>' : ''}
       <p class="ctr-note" style="margin-top:0">${editando
         ? `Corrija o que for preciso. A alteração fica registrada com o seu nome${c.respondido_via === 'link' ? ' (a proposta original veio pelo link do fornecedor)' : ''}.`
         : 'Use quando o fornecedor responder por mensagem de texto, áudio ou e-mail. Deixe em branco o que ele não cotou.'}</p>
       <div class="ctr-frm" style="margin-bottom:10px"><label class="full">Regime tributário do fornecedor (IBS/CBS) <b style="color:var(--red)">*</b><select id="mlRegime">
         <option value="">Selecione…</option>${Object.entries(REGIMES).map(([k, o]) => `<option value="${k}" ${regimeAtual === k ? 'selected' : ''}>${h(o.t)}</option>`).join('')}</select>${!c.regime_tributario && regimeAtual ? '<span class="cert-sub">Preenchido pela ficha cadastral do fornecedor.</span>' : ''}</label></div>
       <p class="ctr-note" style="margin-top:0">Regime regular / Simples com IBS/CBS por fora: preço <b>sem</b> IBS/CBS e as alíquotas destacadas na nota. Simples Nacional: preço final e o percentual de CBS/IBS que sai na nota para crédito.</p>
-      <div class="table-scroll"><table class="data"><thead><tr><th>Insumo</th><th class="num">Qtd.</th><th>Preço unitário (R$)</th><th>CBS (%)</th><th>IBS (%)</th><th>Marca</th><th>Não fornece</th></tr></thead><tbody>
+      <div class="table-scroll"><table class="data"><thead><tr><th>Insumo</th><th class="num">Qtd.</th><th>Preço unitário (R$)</th><th>CBS (%)</th><th>IBS (%)</th><th>Marca</th><th>Não fornece</th><th>Obs. do item</th></tr></thead><tbody>
       ${A.itens.map(i => { const x = r(i.id); return `<tr><td class="wrap" style="min-width:180px">${h(i.insumo)}<span class="cert-sub">${h(i.unidade || '')}</span></td><td class="num">${num(i.quantidade)}</td>
         <td><input data-v="${i.id}" inputmode="decimal" value="${x.valor_unitario != null ? money(x.valor_unitario) : ''}" style="min-width:110px"></td>
         <td><input data-cbs="${i.id}" inputmode="decimal" value="${alqPadrao(x, 'aliq_cbs')}" placeholder="0,9" style="min-width:64px"></td>
         <td><input data-ibs="${i.id}" inputmode="decimal" value="${alqPadrao(x, 'aliq_ibs')}" placeholder="0,1" style="min-width:64px"></td>
         <td><input data-m="${i.id}" value="${h(x.marca || '')}" style="min-width:100px"></td>
-        <td style="text-align:center"><input type="checkbox" data-nd="${i.id}" ${x.disponivel === false ? 'checked' : ''}></td></tr>`; }).join('')}
+        <td style="text-align:center"><input type="checkbox" data-nd="${i.id}" ${x.disponivel === false ? 'checked' : ''}></td>
+        <td><input data-o="${i.id}" value="${h(x.observacao || '')}" placeholder="código, prazo, impostos…" style="min-width:160px"></td></tr>`; }).join('')}
       </tbody></table></div>
       <div class="ctr-frm" style="margin-top:12px">
         <label>Frete total (R$)<input id="mlFrete" inputmode="decimal" value="${c.frete_total ? money(c.frete_total) : ''}"></label>
@@ -1027,7 +1031,8 @@
           const v = parseNum($(`[data-v="${i.id}"]`, bd).value);
           const cbs = parseNum($(`[data-cbs="${i.id}"]`, bd).value), ibs = parseNum($(`[data-ibs="${i.id}"]`, bd).value);
           return { convite_id: c.id, item_id: i.id, valor_unitario: nd ? null : v, aliq_cbs: nd ? null : cbs, aliq_ibs: nd ? null : ibs,
-                   marca: $(`[data-m="${i.id}"]`, bd).value.trim() || null, disponivel: !nd, atualizado_em: new Date().toISOString() };
+                   marca: $(`[data-m="${i.id}"]`, bd).value.trim() || null, observacao: $(`[data-o="${i.id}"]`, bd).value.trim() || null,
+                   disponivel: !nd, atualizado_em: new Date().toISOString() };
         }).filter(l => l.valor_unitario != null || !l.disponivel);
         if (linhas.some(l => l.valor_unitario != null && l.valor_unitario < 0)) return alert('Preço não pode ser negativo.');
         if (linhas.some(l => [l.aliq_cbs, l.aliq_ibs].some(a => a != null && (a < 0 || a > 100)))) return alert('As alíquotas de CBS e IBS devem ficar entre 0 e 100%.');
@@ -1059,6 +1064,8 @@
         fecharModal(); toast(editando ? 'Resposta corrigida.' : 'Resposta lançada.'); abrir(A.p.id);
       } }
     ]);
+    // leitor universal de propostas (leitor-proposta.js): preenche este formulário a partir do PDF/foto/planilha do fornecedor
+    if (window.LEITOR_PROPOSTA) window.LEITOR_PROPOSTA.montar(bd, { convite: c, fornecedor: f, itens: A.itens });
     return bd;
   }
 
