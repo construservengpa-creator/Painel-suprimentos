@@ -2723,7 +2723,6 @@ function renderCompradores(){
 
   let rows = state.rows.filter(r=>r.solicPendente);
   document.getElementById('countSolic').textContent = rows.length;
-  ultimaBaseSolic = rows.slice();
 
   // pedidos já gerados por nº de solicitação (considerando TODAS as linhas, não só as pendentes),
   // usado para avisar quando uma solicitação parcialmente atendida já tem pedido em outras linhas
@@ -2776,6 +2775,9 @@ function renderCompradores(){
     (r.obraLabel||'').toUpperCase().includes(fSearch)
   );
 
+  // base para os filtros por coluna: já com os filtros do topo aplicados,
+  // assim o dropdown só oferece valores que existem na página filtrada
+  ultimaBaseSolic = rows.slice();
   rows = aplicarColFiltros(rows, colFiltros.solic, solicColValue);
   lastSolicRows = rows.slice();
 
@@ -2940,7 +2942,6 @@ function renderCentros(){
   let rows = state.rows.filter(r=>r.statusEntregaPed);
   calcValorUnitPed(rows);
   document.getElementById('countPed').textContent = rows.length;
-  ultimaBasePed = rows.slice();
 
   // Os cartões de obra refletem os demais filtros ativos (comprador, material,
   // prazo, status de entrega, busca) — só não aplicam o próprio filtro de
@@ -3005,6 +3006,8 @@ function renderCentros(){
     (r.detalhe||'').toUpperCase().includes(fSearch)
   );
 
+  // base para os filtros por coluna: já com os filtros do topo aplicados
+  ultimaBasePed = rows.slice();
   rows = aplicarColFiltros(rows, colFiltros.ped, pedColValue);
   lastPedRows = rows.slice();
 
@@ -4710,8 +4713,17 @@ wireSortableHeaders('tableNf', nfSort, renderSemNF);
    as tabelas de Solicitações e Pedidos ---- */
 let colFilterCtx = null; // { tabela: 'solic'|'ped', key, valueFn, baseRows, renderFn }
 
-function abrirColFilterDropdown(iconEl, tabela, key, valueFn, baseRows, renderFn){
+// Linhas que sobram aplicando os filtros das OUTRAS colunas (não o da própria
+// coluna), para que a lista mostre só valores presentes nos dados já filtrados.
+function baseColFilter(tabela, key, valueFn, baseRows){
+  const outros = {};
+  Object.keys(colFiltros[tabela]).forEach(k=>{ if(k!==key) outros[k] = colFiltros[tabela][k]; });
+  return aplicarColFiltros(baseRows, outros, valueFn);
+}
+
+function abrirColFilterDropdown(iconEl, tabela, key, valueFn, baseRowsTodas, renderFn){
   const dropdown = document.getElementById('colFilterDropdown');
+  const baseRows = baseColFilter(tabela, key, valueFn, baseRowsTodas);
   const valoresUnicos = uniqueSortedAll(baseRows.map(r=>valueFn(r,key)));
   const filtroAtual = colFiltros[tabela][key]; // Set ou undefined (undefined = tudo marcado)
   colFilterCtx = { tabela, key, valueFn, baseRows, renderFn };
