@@ -289,6 +289,11 @@
   };
   const tratTxt = c => { const t = fornecedorDe(c).tratamento_ibs_cbs; return t ? 'Tratamento: ' + (TRAT_CURTO[t] || t) : 'Tratamento: não informado na ficha'; };
   const seloTrat = c => `<span class="cert-sub" title="Tratamento dos produtos/serviços no IBS/CBS, conforme a ficha cadastral do fornecedor">${h(tratTxt(c))}</span>`;
+  /* quantidade disponível informada pelo fornecedor (supabase/cotacao_quantidade_ofertada.sql):
+     nula = atende a quantidade solicitada inteira. Devolve null quando atende tudo. */
+  const qtdOfertada = (r, item) => r && r.disponivel !== false && r.quantidade_ofertada != null
+    && Math.abs(Number(r.quantidade_ofertada) - Number(item.quantidade)) > 1e-9 ? Number(r.quantidade_ofertada) : null;
+  const qtdTxt = (q, item) => q == null ? '' : (q < Number(item.quantidade) ? 'parcial: ' : 'acima: ') + num(q) + ' de ' + num(item.quantidade) + ' ' + (item.unidade || '');
   const seloDiv = c => { const d = divergencias(c); return d.length ? `<span class="cert-div" title="${h(d.join('\n'))}">⚠ difere da ficha cadastral</span>` : ''; };
 
   /* ---------------- mapa comparativo (cálculo) ---------------- */
@@ -319,14 +324,16 @@
     });
     // total = custo líquido + frete (é o que decide); totalNota = desembolso na nota
     const totais = conv.map(c => {
-      let sub = 0, trib = 0, nota = 0, credito = 0, liquido = 0, cot = 0;
+      let sub = 0, trib = 0, nota = 0, credito = 0, liquido = 0, cot = 0, parcial = 0;
       A.itens.forEach(i => {
         const f = fisc(i.id, c.id); if (!f) return;
+        const qo = qtdOfertada((preco[i.id] || {})[c.id], i);
+        if (qo != null && qo < Number(i.quantidade)) parcial++;
         const q = Number(i.quantidade);
         sub += f.preco * q; trib += f.trib * q; nota += f.nota * q; credito += f.credito * q; liquido += f.liquido * q; cot++;
       });
       const frete = Number(c.frete_total) || 0;
-      return { conv: c, sub, trib, nota, credito, liquido, frete, total: liquido + frete, totalNota: nota + frete, cot,
+      return { conv: c, sub, trib, nota, credito, liquido, frete, total: liquido + frete, totalNota: nota + frete, cot, parcial,
                completo: cot === A.itens.length && A.itens.length > 0 };
     });
     const completos = totais.filter(t => t.completo).sort((a, b) => a.total - b.total);
@@ -799,18 +806,19 @@
             const v = f.preco, q = Number(li.item.quantidade);
             const melhor = li.melhor && Math.abs(f.liquido - li.melhor.v) < 1e-9;
             const ehV = venc && venc.conv === c.id;
+            const qo = qtdOfertada(r, li.item);
             const dica = [`Preço R$ ${money(v)}`, `CBS ${pct(f.cbs)}% + IBS ${pct(f.ibs)}%`,
               f.porFora ? `IBS/CBS por fora R$ ${money(f.trib)} → nota R$ ${money(f.nota)}` : `IBS/CBS dentro do preço R$ ${money(f.trib)}`,
-              `crédito R$ ${money(f.credito)}`, `custo líquido R$ ${money(f.liquido)}`, r && r.marca ? 'Marca: ' + r.marca : '', r && r.observacao ? r.observacao : ''].filter(Boolean).join(' · ');
+              `crédito R$ ${money(f.credito)}`, `custo líquido R$ ${money(f.liquido)}`, qo != null ? 'Quantidade disponível: ' + qtdTxt(qo, li.item) : '', r && r.marca ? 'Marca: ' + r.marca : '', r && r.observacao ? r.observacao : ''].filter(Boolean).join(' · ');
             return `<td class="num ${melhor ? 'melhor' : ''} ${ehV ? 'vence' : ''}" title="${h(dica)}">
-              ${melhor ? '★ ' : ''}R$ ${money(v)}<span class="cert-sub">${f.informado ? `IBS/CBS ${pct(f.cbs + f.ibs)}% · ` : ''}líquido R$ ${money(f.liquido)}</span><span class="cert-sub">total líq. R$ ${money(f.liquido * q)}${r && r.marca ? ' · ' + h(r.marca) : ''}</span>
+              ${melhor ? '★ ' : ''}R$ ${money(v)}<span class="cert-sub">${f.informado ? `IBS/CBS ${pct(f.cbs + f.ibs)}% · ` : ''}líquido R$ ${money(f.liquido)}</span><span class="cert-sub">total líq. R$ ${money(f.liquido * q)}${r && r.marca ? ' · ' + h(r.marca) : ''}</span>${qo != null ? `<span class="cert-sub" style="color:var(--amber)" title="Quantidade que o fornecedor tem disponível; o total acima usa a quantidade solicitada">⚠ ${h(qtdTxt(qo, li.item))}</span>` : ''}
               ${crit === 'item' && decide ? `<label class="radio"><input type="radio" name="cdV${li.item.id}" value="${c.id}" data-item="${li.item.id}" ${ehV ? 'checked' : ''}> vence</label>` : ''}</td>`;
           }).join('')}
           <td class="num">${li.media != null ? 'R$ ' + money(li.media) : '—'}</td>
           ${crit === 'item' ? `<td>${venc ? h(fornecedorDe(m.conv.find(c => c.id === venc.conv)).nome) + (li.melhor && venc.c > li.melhor.v + 1e-9 ? ' <span style="color:var(--amber)" title="não é o menor custo líquido">⚠</span>' : '') : '<span style="color:var(--text-faint)">sem oferta</span>'}</td>` : ''}</tr>`;
       }).join('')}</tbody>
       <tfoot>
-        <tr><td></td><td>Subtotal dos itens (preço)</td><td></td>${m.totais.map(t => `<td class="num">R$ ${money(t.sub)}<span class="cert-sub">${t.cot}/${A.itens.length} itens</span></td>`).join('')}<td></td>${crit === 'item' ? '<td></td>' : ''}</tr>
+        <tr><td></td><td>Subtotal dos itens (preço)</td><td></td>${m.totais.map(t => `<td class="num">R$ ${money(t.sub)}<span class="cert-sub">${t.cot}/${A.itens.length} itens</span>${t.parcial ? `<span class="cert-sub" style="color:var(--amber)">${t.parcial} com quantidade parcial</span>` : ''}</td>`).join('')}<td></td>${crit === 'item' ? '<td></td>' : ''}</tr>
         <tr><td></td><td>IBS/CBS</td><td></td>${m.totais.map(t => `<td class="num" style="font-weight:400">R$ ${money(t.trib)}<span class="cert-sub">${t.conv.regime_tributario === 'simples' ? 'dentro do preço' : t.conv.regime_tributario ? 'por fora, na nota' : 'não informado'}</span></td>`).join('')}<td></td>${crit === 'item' ? '<td></td>' : ''}</tr>
         <tr><td></td><td>Frete</td><td></td>${m.totais.map(t => `<td class="num">R$ ${money(t.frete)}</td>`).join('')}<td></td>${crit === 'item' ? '<td></td>' : ''}</tr>
         <tr><td></td><td>Total na nota</td><td></td>${m.totais.map(t => `<td class="num" style="font-weight:400">R$ ${money(t.totalNota)}</td>`).join('')}<td></td>${crit === 'item' ? '<td></td>' : ''}</tr>
@@ -1008,8 +1016,9 @@
       <div class="ctr-frm" style="margin-bottom:10px"><label class="full">Regime tributário do fornecedor (IBS/CBS) <b style="color:var(--red)">*</b><select id="mlRegime">
         <option value="">Selecione…</option>${Object.entries(REGIMES).map(([k, o]) => `<option value="${k}" ${regimeAtual === k ? 'selected' : ''}>${h(o.t)}</option>`).join('')}</select>${!c.regime_tributario && regimeAtual ? '<span class="cert-sub">Preenchido pela ficha cadastral do fornecedor.</span>' : ''}</label></div>
       <p class="ctr-note" style="margin-top:0">Regime regular / Simples com IBS/CBS por fora: preço <b>sem</b> IBS/CBS e as alíquotas destacadas na nota. Simples Nacional: preço final e o percentual de CBS/IBS que sai na nota para crédito.</p>
-      <div class="table-scroll"><table class="data"><thead><tr><th>Insumo</th><th class="num">Qtd.</th><th>Preço unitário (R$)</th><th>CBS (%)</th><th>IBS (%)</th><th>Marca</th><th>Não fornece</th><th>Obs. do item</th></tr></thead><tbody>
+      <div class="table-scroll"><table class="data"><thead><tr><th>Insumo</th><th class="num">Qtd.</th><th>Qtd. disponível</th><th>Preço unitário (R$)</th><th>CBS (%)</th><th>IBS (%)</th><th>Marca</th><th>Não fornece</th><th>Obs. do item</th></tr></thead><tbody>
       ${A.itens.map(i => { const x = r(i.id); return `<tr><td class="wrap" style="min-width:180px">${h(i.insumo)}<span class="cert-sub">${h(i.unidade || '')}</span></td><td class="num">${num(i.quantidade)}</td>
+        <td><input data-q="${i.id}" inputmode="decimal" value="${x.quantidade_ofertada != null ? String(x.quantidade_ofertada).replace('.', ',') : ''}" placeholder="${h(String(i.quantidade).replace('.', ','))}" title="Em branco = atende a quantidade solicitada" style="min-width:80px"></td>
         <td><input data-v="${i.id}" inputmode="decimal" value="${x.valor_unitario != null ? money(x.valor_unitario) : ''}" style="min-width:110px"></td>
         <td><input data-cbs="${i.id}" inputmode="decimal" value="${alqPadrao(x, 'aliq_cbs')}" placeholder="0,9" style="min-width:64px"></td>
         <td><input data-ibs="${i.id}" inputmode="decimal" value="${alqPadrao(x, 'aliq_ibs')}" placeholder="0,1" style="min-width:64px"></td>
@@ -1030,11 +1039,15 @@
           const nd = $(`[data-nd="${i.id}"]`, bd).checked;
           const v = parseNum($(`[data-v="${i.id}"]`, bd).value);
           const cbs = parseNum($(`[data-cbs="${i.id}"]`, bd).value), ibs = parseNum($(`[data-ibs="${i.id}"]`, bd).value);
+          let qo = parseNum($(`[data-q="${i.id}"]`, bd).value);
+          if (nd || qo == null || Math.abs(qo - Number(i.quantidade)) < 1e-9) qo = null;
           return { convite_id: c.id, item_id: i.id, valor_unitario: nd ? null : v, aliq_cbs: nd ? null : cbs, aliq_ibs: nd ? null : ibs,
+                   quantidade_ofertada: qo, quantidade_solicitada: Number(i.quantidade),
                    marca: $(`[data-m="${i.id}"]`, bd).value.trim() || null, observacao: $(`[data-o="${i.id}"]`, bd).value.trim() || null,
                    disponivel: !nd, atualizado_em: new Date().toISOString() };
         }).filter(l => l.valor_unitario != null || !l.disponivel);
         if (linhas.some(l => l.valor_unitario != null && l.valor_unitario < 0)) return alert('Preço não pode ser negativo.');
+        if (linhas.some(l => l.quantidade_ofertada != null && !(l.quantidade_ofertada > 0))) return alert('A quantidade disponível deve ser maior que zero (em branco = atende a quantidade solicitada).');
         if (linhas.some(l => [l.aliq_cbs, l.aliq_ibs].some(a => a != null && (a < 0 || a > 100)))) return alert('As alíquotas de CBS e IBS devem ficar entre 0 e 100%.');
         const regime = $('#mlRegime', bd).value;
         if (!regime) { $('#mlRegime', bd).style.borderColor = 'var(--red)'; return alert('Informe o regime tributário do fornecedor (IBS/CBS).'); }
@@ -1260,7 +1273,8 @@
     if (!w) return alert('Libere as janelas pop-up para imprimir.');
     const linhas = m.itens.map((li, n) => `<tr><td>${n + 1}</td><td>${h(li.item.insumo)}${li.item.detalhe ? '<br><small>' + h(li.item.detalhe) + '</small>' : ''}</td><td class="n">${num(li.item.quantidade)} ${h(li.item.unidade || '')}</td>
       ${m.conv.map(c => { const f = m.fisc(li.item.id, c.id); const ehV = res[li.item.id] && res[li.item.id].conv === c.id;
-        return `<td class="n ${f && li.melhor && Math.abs(f.liquido - li.melhor.v) < 1e-9 ? 'm' : ''} ${ehV ? 'v' : ''}">${!f ? '—' : money(f.preco) + '<br><small>IBS/CBS ' + pct(f.cbs + f.ibs) + '% · líq. ' + money(f.liquido) + '<br>total líq. ' + money(f.liquido * Number(li.item.quantidade)) + '</small>'}</td>`; }).join('')}
+        const qo = qtdOfertada(A.respostas.find(x => x.convite_id === c.id && x.item_id === li.item.id), li.item);
+        return `<td class="n ${f && li.melhor && Math.abs(f.liquido - li.melhor.v) < 1e-9 ? 'm' : ''} ${ehV ? 'v' : ''}">${!f ? '—' : money(f.preco) + '<br><small>IBS/CBS ' + pct(f.cbs + f.ibs) + '% · líq. ' + money(f.liquido) + '<br>total líq. ' + money(f.liquido * Number(li.item.quantidade)) + (qo != null ? '<br><b>' + h(qtdTxt(qo, li.item)) + '</b>' : '') + '</small>'}</td>`; }).join('')}
       <td>${res[li.item.id] ? h(fornecedorDe(m.conv.find(c => c.id === res[li.item.id].conv)).nome) : '—'}</td></tr>`).join('');
     const rodape = (rot, fn) => `<tr class="t"><td></td><td>${rot}</td><td></td>${m.totais.map(fn).join('')}<td></td></tr>`;
     const totalV = Object.entries(res).reduce((s, [iid, r]) => s + r.c * Number(A.itens.find(i => i.id === Number(iid)).quantidade), 0);
@@ -1283,12 +1297,14 @@
   function exportarCsv(m){
     const A = S.atual, nomes = m.conv.map(c => fornecedorDe(c).nome), res = resultado(m);
     const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-    const linhas = [['Item', 'Insumo', 'Unidade', 'Quantidade', ...nomes.flatMap(n => [n + ' — preço', n + ' — IBS+CBS %', n + ' — custo líquido']), 'Vencedor'].map(q).join(';')];
+    const linhas = [['Item', 'Insumo', 'Unidade', 'Quantidade', ...nomes.flatMap(n => [n + ' — preço', n + ' — IBS+CBS %', n + ' — custo líquido', n + ' — qtd. disponível']), 'Vencedor'].map(q).join(';')];
     m.itens.forEach((li, n) => linhas.push([n + 1, li.item.insumo, li.item.unidade, num(li.item.quantidade),
-      ...m.conv.flatMap(c => { const f = m.fisc(li.item.id, c.id); return f ? [money(f.preco), pct(f.cbs + f.ibs), money(f.liquido)] : ['', '', '']; }),
+      ...m.conv.flatMap(c => { const f = m.fisc(li.item.id, c.id); if (!f) return ['', '', '', ''];
+        const r = A.respostas.find(x => x.convite_id === c.id && x.item_id === li.item.id);
+        return [money(f.preco), pct(f.cbs + f.ibs), money(f.liquido), num(r && r.quantidade_ofertada != null ? r.quantidade_ofertada : li.item.quantidade)]; }),
       res[li.item.id] ? fornecedorDe(m.conv.find(c => c.id === res[li.item.id].conv)).nome : ''].map(q).join(';')));
-    linhas.push(['', 'Total na nota', '', '', ...m.totais.flatMap(t => [money(t.totalNota), '', '']), ''].map(q).join(';'));
-    linhas.push(['', 'Custo líquido da proposta', '', '', ...m.totais.flatMap(t => ['', '', money(t.total)]), ''].map(q).join(';'));
+    linhas.push(['', 'Total na nota', '', '', ...m.totais.flatMap(t => [money(t.totalNota), '', '', '']), ''].map(q).join(';'));
+    linhas.push(['', 'Custo líquido da proposta', '', '', ...m.totais.flatMap(t => ['', '', money(t.total), '']), ''].map(q).join(';'));
     const blob = new Blob(['﻿' + linhas.join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `mapa_${numCert(A.p.id)}.csv`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
