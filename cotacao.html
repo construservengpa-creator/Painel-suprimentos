@@ -22,6 +22,7 @@
   header.top .logo{width:36px;height:36px;border-radius:9px;background:var(--acc-bg);display:grid;place-items:center;font-weight:800;color:#1A1E24}
   h1{font-size:19px;margin:0}
   .sub{color:var(--dim);font-size:13px}
+  .sub .emp{color:var(--text)}
   .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
   .meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:10px}
   .meta div{font-size:13px;color:var(--dim)} .meta b{display:block;color:var(--text);font-size:14px}
@@ -139,13 +140,14 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
     var p = dados.processo, c = dados.convite, itens = dados.itens;
     var aberto = !!p.aberto;
     var jaResp = c.status === 'respondido', declinou = c.status === 'declinou';
-    var html = '<header class="top"><div class="logo">$</div><div><h1>Cotação ' + numCert(p.numero) + '</h1><div class="sub">' + h(dados.fornecedor.nome) + '</div></div></header>';
+    var html = '<header class="top"><div class="logo">$</div><div><h1>Cotação ' + numCert(p.numero) + '</h1><div class="sub">' + (p.empresa ? 'Solicitada por <b class="emp">' + h(p.empresa) + '</b> · ' : '') + 'Fornecedor: ' + h(dados.fornecedor.nome) + '</div></div></header>';
     if (aviso) html += aviso;
     else if (!aberto) html += '<div class="msg info">Esta cotação não está mais recebendo propostas' + (p.status === 'concluida' ? ' (já foi concluída)' : '') + '. Obrigado pelo interesse!</div>';
     else if (jaResp) html += '<div class="msg ok">Proposta recebida em ' + dataHora(c.respondido_em) + '. Você pode corrigir e reenviar até o prazo.</div>';
     else if (declinou) html += '<div class="msg info">Você informou que não vai cotar. Se mudar de ideia, preencha os preços e envie.</div>';
 
     html += '<div class="card"><div style="font-weight:600">' + h(p.titulo) + '</div><div class="meta">' +
+      (p.empresa ? '<div>Empresa solicitante<b>' + h(p.empresa) + '</b></div>' : '') +
       '<div>Entrega<b>' + h(p.localidade || '—') + '</b></div>' +
       '<div>Responder até<b>' + dataHora(p.prazo) + '</b></div>' +
       '<div>Comprador<b>' + h(p.comprador_nome || '—') + '</b></div></div>' +
@@ -312,7 +314,7 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
     var fone = String(p.comprador_telefone || '').replace(/\D/g, '');
     var txt = dados.convite.status === 'declinou'
       ? 'Olá! A ' + dados.fornecedor.nome + ' não vai cotar a ' + numCert(p.numero) + ' desta vez.'
-      : 'Olá! A ' + dados.fornecedor.nome + ' enviou a proposta da cotação ' + numCert(p.numero) + ' (' + p.titulo + ') pelo link. Total: R$ ' + money(somar()) + '.';
+      : 'Olá! A ' + dados.fornecedor.nome + ' enviou a proposta da cotação ' + numCert(p.numero) + ' (' + p.titulo + (p.empresa ? ' — ' + p.empresa : '') + ') pelo link. Total: R$ ' + money(somar()) + '.';
     window.open('https://wa.me/' + fone + '?text=' + encodeURIComponent(txt), '_blank', 'noopener');
   }
 
