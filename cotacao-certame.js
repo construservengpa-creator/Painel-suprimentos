@@ -419,27 +419,27 @@
         <div class="cert-kpi"><div class="k">Rascunhos</div><div class="v">${cont('rascunho')}</div><div class="d">ainda não enviados</div></div>
       </div>
       <div class="ctr-toolbar">
-        <input type="text" id="certBusca" placeholder="Buscar nº, título ou local…">
+        <input type="text" id="certBusca" placeholder="Buscar nº, título, empresa ou local…">
         <select id="certFSt"><option value="">Todos os status</option>${Object.entries(STATUS).map(([k, o]) => `<option value="${k}">${o.t}</option>`).join('')}</select>
         <button class="btn small" id="certRecarregar">↻ Atualizar</button>
         <button class="btn primary small" id="certNovoBtn">+ Novo certame</button>
       </div>
       <div class="table-scroll"><table class="data"><thead><tr>
-        <th>Nº</th><th>Título</th><th>Local de entrega</th><th>Status</th><th>Critério</th><th class="num">Itens</th><th class="num">Respostas</th><th>Prazo</th><th>Criado em</th>
+        <th>Nº</th><th>Título</th><th>Empresa</th><th>Local de entrega</th><th>Status</th><th>Critério</th><th class="num">Itens</th><th class="num">Respostas</th><th>Prazo</th><th>Criado em</th>
       </tr></thead><tbody id="certTb"></tbody></table></div>`;
     const pintar = () => {
       const q = ($('#certBusca').value || '').trim().toUpperCase();
       const st = $('#certFSt').value;
       const rows = ps.filter(p => (!st || p.status === st) &&
-        (!q || numCert(p.id).includes(q) || (p.titulo || '').toUpperCase().includes(q) || (p.localidade_entrega || '').toUpperCase().includes(q)));
+        (!q || numCert(p.id).includes(q) || (p.titulo || '').toUpperCase().includes(q) || (p.empresa_solicitante || '').toUpperCase().includes(q) || (p.localidade_entrega || '').toUpperCase().includes(q)));
       $('#certTb').innerHTML = rows.length ? rows.map(p => {
         const r = S.resumo[p.id] || {};
         const vencido = p.status === 'em_cotacao' && p.prazo_resposta && new Date(p.prazo_resposta) < new Date();
         return `<tr class="clicavel" data-id="${p.id}"><td class="mono">${numCert(p.id)}</td><td class="wrap">${h(p.titulo)}</td>
-          <td>${h(p.localidade_entrega || '—')}</td><td>${pill(STATUS[p.status])}</td><td>${p.criterio === 'global' ? 'Menor global' : 'Menor por item'}</td>
+          <td>${h(p.empresa_solicitante || '—')}</td><td>${h(p.localidade_entrega || '—')}</td><td>${pill(STATUS[p.status])}</td><td>${p.criterio === 'global' ? 'Menor global' : 'Menor por item'}</td>
           <td class="num">${r.itens || 0}</td><td class="num">${r.respostas || 0}/${r.convites || 0}</td>
           <td style="${vencido ? 'color:var(--red)' : ''}">${fmtDataHora(p.prazo_resposta)}${vencido ? ' ⚠' : ''}</td><td>${fmtDataHora(p.criado_em)}</td></tr>`;
-      }).join('') : `<tr><td colspan="9"><div class="cert-vazio">Nenhum certame. Clique em <b>Novo certame</b> para cotar os insumos das solicitações pendentes.</div></td></tr>`;
+      }).join('') : `<tr><td colspan="10"><div class="cert-vazio">Nenhum certame. Clique em <b>Novo certame</b> para cotar os insumos das solicitações pendentes.</div></td></tr>`;
       $$('#certTb tr[data-id]').forEach(tr => tr.addEventListener('click', () => abrir(Number(tr.dataset.id))));
     };
     $('#certBusca').addEventListener('input', pintar);
@@ -466,6 +466,18 @@
     const rows = (typeof state !== 'undefined' && state && Array.isArray(state.rows)) ? state.rows : [];
     return rows.filter(r => r.solicPendente);
   }
+  /* empresa do grupo que está comprando (RAF, AMETA, consórcios…): texto livre, com sugestão das já usadas.
+     Se o texto bater (sem maiúsculas/espaços) com uma já usada, grava igual à existente. */
+  const chaveEmp = e => String(e || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toUpperCase();
+  function empresasUsadas(){
+    const m = new Map();
+    (S.processos || []).forEach(p => { const k = chaveEmp(p.empresa_solicitante); if (k && !m.has(k)) m.set(k, p.empresa_solicitante.trim()); });
+    return [...m.values()].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  }
+  function empresaPadrao(v){
+    const t = String(v || '').replace(/\s+/g, ' ').trim(); if (!t) return '';
+    return empresasUsadas().find(e => chaveEmp(e) === chaveEmp(t)) || t;
+  }
   function renderNovo(corpo){
     if (!podeLancar()) {
       corpo.innerHTML = `<div class="ctr-card"><div class="cert-vazio">Seu perfil não tem permissão para criar certames. Fale com um administrador.</div></div>`;
@@ -480,9 +492,11 @@
     const prazoPadrao = new Date(amanha.getTime() - amanha.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
     corpo.innerHTML = `
       <div class="cert-grid">
-      <div class="ctr-card"><header><h3>1. Dados do certame</h3><p>O fornecedor vê o título, o local, o prazo e as observações</p></header>
+      <div class="ctr-card"><header><h3>1. Dados do certame</h3><p>O fornecedor vê a empresa, o título, o local, o prazo e as observações</p></header>
         <div class="ctr-body ctr-frm">
-          <label class="full">Título<input id="cnTitulo" placeholder="Ex.: Cotação de agregados — Obra BR-316"></label>
+          <label>Empresa solicitante <b style="color:var(--red)">*</b><input id="cnEmpresa" list="cnDlEmpresa" placeholder="Ex.: RAF, AMETA, Consórcio…" autocomplete="off"></label>
+          <datalist id="cnDlEmpresa">${empresasUsadas().map(e => `<option value="${h(e)}">`).join('')}</datalist>
+          <label>Título<input id="cnTitulo" placeholder="Ex.: Cotação de agregados — Obra BR-316"></label>
           <label>Local de entrega<input id="cnLocal" placeholder="Ex.: Canteiro Castanhal/PA"></label>
           <label>Prazo para resposta<input type="datetime-local" id="cnPrazo" value="${prazoPadrao}"></label>
           <label>Comprador responsável<input id="cnComprador" value="${h(P.nome || '')}"></label>
@@ -616,6 +630,8 @@
     pintar(); pintarAv();
   }
   async function criarCertame(linhas){
+    const empresa = empresaPadrao($('#cnEmpresa').value);
+    if (!empresa) { alert('Informe a empresa que está solicitando a cotação (ex.: RAF, AMETA, Consórcio…).'); $('#cnEmpresa').focus(); return; }
     const titulo = $('#cnTitulo').value.trim();
     if (!titulo) { alert('Informe o título do certame.'); $('#cnTitulo').focus(); return; }
     if (!linhas.length && !S.avulsos.length) { alert('Marque pelo menos um insumo das solicitações pendentes ou adicione um item avulso.'); return; }
@@ -642,7 +658,7 @@
     const btn = $('#cnCriar'); btn.disabled = true; btn.textContent = 'Criando…';
     try {
       const { data: p, error } = await SB().from('cotacao_processos').insert({
-        titulo, localidade_entrega: $('#cnLocal').value.trim() || null,
+        titulo, empresa_solicitante: empresa, localidade_entrega: $('#cnLocal').value.trim() || null,
         prazo_resposta: prazo ? new Date(prazo).toISOString() : null,
         comprador_nome: $('#cnComprador').value.trim() || null,
         comprador_telefone: normFone($('#cnFone').value) || null,
@@ -670,7 +686,7 @@
     return [
       `Olá${f.contato ? ', ' + f.contato : ''}! Tudo bem?`,
       ``,
-      `Estamos realizando a *cotação ${numCert(A.p.id)}* — ${A.p.titulo} — e gostaríamos de receber a proposta da *${f.nome}* para os itens abaixo:`,
+      `${A.p.empresa_solicitante ? `A *${A.p.empresa_solicitante}* está` : 'Estamos'} realizando a *cotação ${numCert(A.p.id)}* — ${A.p.titulo} — e gostaríamos de receber a proposta da *${f.nome}* para os itens abaixo:`,
       ``,
       ...linhas,
       ``,
@@ -713,6 +729,9 @@
           <h3 style="margin:0;font:600 18px var(--font-display)">${h(p.titulo)}</h3>${pill(STATUS[p.status])}
         </div>
         <div class="cert-kpis" style="margin:12px 0 0">
+          <div class="cert-kpi"><div class="k">Empresa solicitante</div><div class="v" style="font-size:15px">${edita && p.status !== 'cancelada'
+            ? `<input class="cert-in" id="cdEmpresa" list="cdDlEmpresa" value="${h(p.empresa_solicitante || '')}" placeholder="Informe a empresa" style="width:100%;min-width:140px${p.empresa_solicitante ? '' : ';border-color:var(--red)'}"><datalist id="cdDlEmpresa">${empresasUsadas().map(e => `<option value="${h(e)}">`).join('')}</datalist>`
+            : h(p.empresa_solicitante || '—')}</div><div class="d">quem está comprando</div></div>
           <div class="cert-kpi"><div class="k">Local de entrega</div><div class="v" style="font-size:15px">${h(p.localidade_entrega || '—')}</div></div>
           <div class="cert-kpi"><div class="k">Prazo para resposta</div><div class="v" style="font-size:15px">${fmtDataHora(p.prazo_resposta)}</div></div>
           <div class="cert-kpi"><div class="k">Critério</div><div class="v" style="font-size:15px">${p.criterio === 'global' ? 'Menor preço global' : 'Menor preço por item'}</div></div>
@@ -903,6 +922,15 @@
     const on = (id, fn) => { const b = document.getElementById(id); if (b) b.addEventListener('click', fn); };
     on('cdVoltar', () => { S.view = 'lista'; S.atual = null; atualizarLista(); });
     on('cdAtualizar', () => abrir(p.id));
+    const ce = $('#cdEmpresa');
+    if (ce) ce.addEventListener('change', async () => {
+      const v = empresaPadrao(ce.value);
+      if (!v) { alert('Informe a empresa que está solicitando a cotação.'); ce.value = p.empresa_solicitante || ''; return; }
+      const { error } = await SB().from('cotacao_processos').update({ empresa_solicitante: v }).eq('id', p.id);
+      if (error) return erro(error, 'Não foi possível salvar a empresa solicitante.');
+      p.empresa_solicitante = v; const lp = (S.processos || []).find(x => x.id === p.id); if (lp) lp.empresa_solicitante = v;
+      toast('Empresa solicitante atualizada.'); abrir(p.id);
+    });
     const cr = $('#cdCredito');
     if (cr) cr.addEventListener('change', async () => {
       const v = parseNum(cr.value);
@@ -1284,7 +1312,7 @@
       .meta{display:flex;gap:24px;flex-wrap:wrap;margin-top:6px}.ass{display:flex;gap:40px;margin-top:60px}.ass div{flex:1;border-top:1px solid #111;text-align:center;padding-top:4px}@media print{button{display:none}}</style></head><body>
       <button onclick="print()" style="float:right">Imprimir</button>
       <h1>Mapa comparativo de preços — ${numCert(p.id)}</h1><div>${h(p.titulo)}</div>
-      <div class="meta"><span><b>Local de entrega:</b> ${h(p.localidade_entrega || '—')}</span><span><b>Critério:</b> ${p.criterio === 'global' ? 'Menor preço global' : 'Menor preço por item'}</span>
+      <div class="meta">${p.empresa_solicitante ? `<span><b>Empresa solicitante:</b> ${h(p.empresa_solicitante)}</span>` : ''}<span><b>Local de entrega:</b> ${h(p.localidade_entrega || '—')}</span><span><b>Critério:</b> ${p.criterio === 'global' ? 'Menor preço global' : 'Menor preço por item'}</span>
       <span><b>Situação:</b> ${STATUS[p.status].t}</span><span><b>Emitido em:</b> ${new Date().toLocaleString('pt-BR')}</span></div>
       <table><thead><tr><th>#</th><th>Insumo</th><th>Qtd.</th>${m.conv.map((c, k) => `<th>${h(nomes[k])}<br><small>${h((REGIMES[c.regime_tributario] || SEM_REGIME).t)}<br>${h(tratTxt(c))}<br>preço unit. / custo líquido (R$)</small></th>`).join('')}<th>Vencedor</th></tr></thead><tbody>${linhas}</tbody>
       <tfoot>${rodape('Subtotal (preço)', t => `<td class="n">${money(t.sub)}</td>`)}${rodape('IBS/CBS', t => `<td class="n">${money(t.trib)}</td>`)}${rodape('Frete', t => `<td class="n">${money(t.frete)}</td>`)}${rodape('Total na nota', t => `<td class="n">${money(t.totalNota)}</td>`)}${rodape('(−) Crédito de IBS/CBS', t => `<td class="n">${money(t.credito)}</td>`)}${rodape('Custo líquido', t => `<td class="n">${money(t.total)}</td>`)}
