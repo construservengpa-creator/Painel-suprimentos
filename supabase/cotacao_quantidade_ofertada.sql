@@ -1,5 +1,5 @@
 -- Cotação de preços (certame): quantidade disponível informada pelo fornecedor.
--- Aplicar no projeto painel_suprimentos (xuukjnpkltvgzjfgivnd) depois de
+-- Aplicado no projeto painel_suprimentos (xuukjnpkltvgzjfgivnd) depois de
 -- cotacao_certame.sql, cotacao_ibs_cbs.sql, fornecedores_ficha_ibs_cbs.sql e cotacao_termo.sql.
 --
 -- Na página do fornecedor (cotacao.html) a quantidade de cada item pode ser
