@@ -3,6 +3,8 @@
 // lê as compras pela função compras_relatorio do estoque COM ESSE MESMO TOKEN (vale a permissão do usuário lá: só
 // quem lê o módulo de compras consegue) e troca a foto em compras_estoque_linhas (supabase/compras_estoque.sql).
 // As linhas vêm nas mesmas chaves do relatório do Sienge e o Painel as junta ao relatório ao carregar.
+// Também leva os fornecedores cadastrados no Estoque (compras_fornecedores, mesma ficha de IBS/CBS) para
+// cotacao_fornecedores, sem duplicar (supabase/fornecedores_estoque.sql). Se essa parte falhar, as compras seguem.
 // verify_jwt fica desligado de propósito: o token é do outro projeto e é conferido aqui (mesmo esquema da status-solicitacoes).
 // Publicada no projeto Supabase xuukjnpkltvgzjfgivnd (painel_suprimentos), verify_jwt = false.
 import { createClient } from "jsr:@supabase/supabase-js@2";
@@ -51,5 +53,19 @@ Deno.serve(async (req) => {
   const por = String(perfis[0].nome || perfis[0].email || user.email || user.id);
   const { data, error } = await admin.rpc("compras_estoque_substituir", { p_linhas: linhas, p_por: por });
   if (error) { console.error("compras_estoque_substituir", error); return json({ error: "Erro ao gravar no Painel de Suprimentos." }, 500); }
-  return json({ linhas: data, sincronizadoEm: new Date().toISOString() });
+
+  // 5) fornecedores do estoque (com a permissão do próprio usuário) → cadastro de fornecedores do Painel
+  let fornecedores: unknown = null;
+  try {
+    const fRes = await fetch(`${ESTOQUE_URL}/rest/v1/compras_fornecedores?select=*&order=id`, { headers: hEstoque });
+    const lista = await fRes.json().catch(() => null);
+    if (!fRes.ok || !Array.isArray(lista)) fornecedores = { erro: "O estoque não liberou a leitura dos fornecedores." };
+    else if (lista.length > MAX_LINHAS) fornecedores = { erro: "Fornecedores demais." };
+    else {
+      const m = await admin.rpc("fornecedores_estoque_mesclar", { p_fornecedores: lista, p_por: por });
+      if (m.error) { console.error("fornecedores_estoque_mesclar", m.error); fornecedores = { erro: "Erro ao gravar os fornecedores no Painel." }; }
+      else fornecedores = m.data;
+    }
+  } catch (e) { console.error("fornecedores", e); fornecedores = { erro: "Falha ao levar os fornecedores." }; }
+  return json({ linhas: data, fornecedores, sincronizadoEm: new Date().toISOString() });
 });
