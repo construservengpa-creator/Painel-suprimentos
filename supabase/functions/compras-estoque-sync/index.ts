@@ -4,7 +4,9 @@
 // quem lê o módulo de compras consegue) e troca a foto em compras_estoque_linhas (supabase/compras_estoque.sql).
 // As linhas vêm nas mesmas chaves do relatório do Sienge e o Painel as junta ao relatório ao carregar.
 // Também leva os fornecedores cadastrados no Estoque (compras_fornecedores, mesma ficha de IBS/CBS) para
-// cotacao_fornecedores, sem duplicar (supabase/fornecedores_estoque.sql). Se essa parte falhar, as compras seguem.
+// cotacao_fornecedores, sem duplicar (supabase/fornecedores_estoque.sql), e devolve os do Painel ao Estoque pela
+// função compras_fornecedores_do_painel de lá, COM O MESMO LOGIN (scripts/compras_fornecedores_painel.sql do Estoque).
+// Se a parte dos fornecedores falhar, as compras seguem.
 // verify_jwt fica desligado de propósito: o token é do outro projeto e é conferido aqui (mesmo esquema da status-solicitacoes).
 // Publicada no projeto Supabase xuukjnpkltvgzjfgivnd (painel_suprimentos), verify_jwt = false.
 import { createClient } from "jsr:@supabase/supabase-js@2";
@@ -67,5 +69,19 @@ Deno.serve(async (req) => {
       else fornecedores = m.data;
     }
   } catch (e) { console.error("fornecedores", e); fornecedores = { erro: "Falha ao levar os fornecedores." }; }
-  return json({ linhas: data, fornecedores, sincronizadoEm: new Date().toISOString() });
+
+  // 6) fornecedores do Painel → Estoque (a função de lá confere se o usuário pode cadastrar fornecedores)
+  let doPainel: unknown = null;
+  try {
+    const { data: lista, error: eL } = await admin.from("cotacao_fornecedores").select("*").order("id");
+    if (eL || !Array.isArray(lista)) doPainel = { erro: "Não foi possível ler os fornecedores do Painel." };
+    else {
+      const dRes = await fetch(`${ESTOQUE_URL}/rest/v1/rpc/compras_fornecedores_do_painel`, {
+        method: "POST", headers: { ...hEstoque, "Content-Type": "application/json" }, body: JSON.stringify({ p_fornecedores: lista }),
+      });
+      const d = await dRes.json().catch(() => null);
+      doPainel = dRes.ok ? d : { erro: (d && (d.message || d.hint)) || "O estoque recusou os fornecedores do Painel." };
+    }
+  } catch (e) { console.error("do_painel", e); doPainel = { erro: "Falha ao trazer os fornecedores do Painel." }; }
+  return json({ linhas: data, fornecedores, fornecedoresDoPainel: doPainel, sincronizadoEm: new Date().toISOString() });
 });
