@@ -1064,16 +1064,18 @@ document.getElementById('fileInput').addEventListener('change', async function(e
     }
     // trava: não substitui a base publicada por uma muito menor sem confirmação
     // (a publicação apaga a versão anterior do servidor)
-    const atuais = (state.rows || []).length;
+    const atuais = (state.rows || []).filter(r=>r.origem !== 'estoque').length;   // as compras do Estoque não entram na conta
     if(atuais > 50 && rawRows.length < atuais*0.5){
       const ok = confirm(`Atenção: a base atual tem ${atuais} registro(s) e a importação de "${nome}" resultou em apenas ${rawRows.length}.\n\n`
         + `Isso costuma indicar cabeçalho não reconhecido ou arquivo incompleto. Publicar mesmo assim vai SUBSTITUIR a base atual no servidor.\n\nPublicar mesmo assim?`);
       if(!ok){ showCombineWarning([`Importação cancelada: "${nome}" resultou em ${rawRows.length} registro(s) contra ${atuais} da base atual. Nada foi publicado.`]); return; }
     }
-    loadRows(rawRows, nome + ' (publicando no servidor…)');
+    // as compras do Estoque continuam na tela; só o relatório do Sienge é publicado
+    const comEstoque = (rows, rot)=>{ const j = juntarComprasEstoque({ dados: rows, nome_arquivo: nome }, window._comprasEstoque); return [j.dados, j.nome_arquivo + rot]; };
+    loadRows(...comEstoque(rawRows, ' (publicando no servidor…)'));
     const publicado = await publicarRelatorio(rawRows, nome);
     if(publicado){
-      loadRows(rawRows, `${nome} (publicado no servidor)`);
+      loadRows(...comEstoque(rawRows, ' (publicado no servidor)'));
     }
   }catch(err){
     alert('Não foi possível ler o(s) arquivo(s). Verifique se é um export válido do Sienge (.xlsx).\n\n'+err.message);
@@ -1355,15 +1357,45 @@ async function relatorioSincronizar(v){
 }
 
 async function fetchLatestRelatorio(){
-  let v = null;
+  const estoque = fetchComprasEstoque();   // em paralelo com o relatório do Sienge
+  let snap = null, v = null;
   try{ v = await relatorioVersaoAtual(); }
   catch(err){ if(!relatorioIncIndisponivel(err)) throw err; }
   if(v){
     const linhas = await relatorioSincronizar(v);
     const dados = [...linhas.keys()].sort((a, b)=>a - b).map(id=>linhas.get(id));
-    return { dados, nome_arquivo: v.nome_arquivo, importado_em: v.importado_em };
+    snap = { dados, nome_arquivo: v.nome_arquivo, importado_em: v.importado_em };
+  } else snap = await fetchLatestRelatorioAntigo();
+  return juntarComprasEstoque(snap, await estoque);
+}
+
+/* ============================================================
+   Compras do sistema de Estoque (módulo Compras · novo fluxo)
+   O Estoque passou a emitir solicitação (SC-nnnnn), cotação e pedido (PC-nnnnn) no lugar do Sienge e grava a
+   foto dessas compras em compras_estoque_linhas (função compras-estoque-sync, supabase/compras_estoque.sql),
+   nas mesmas chaves do relatório do Sienge. Aqui elas entram junto com o relatório publicado, marcadas com
+   origem 'estoque'. Sem a tabela (script ainda não rodado) ou sem compras, nada muda.
+   ============================================================ */
+async function fetchComprasEstoque(){
+  try{
+    const [linhas, sync] = await Promise.all([
+      relatorioLerPaginas(()=>window.SB.from('compras_estoque_linhas').select('dados').order('id', { ascending:true })),
+      window.SB.from('compras_estoque_sync').select('sincronizado_em,total_linhas').eq('id', 1).maybeSingle(),
+    ]);
+    window._comprasEstoque = { dados: linhas.map(r=>r.dados).filter(Boolean), sincronizado_em: sync && sync.data ? sync.data.sincronizado_em : null };
+    return window._comprasEstoque;
+  }catch(err){
+    if(!relatorioIncIndisponivel(err)) console.warn('Compras do estoque:', describeSupabaseError(err));
+    return { dados: [], sincronizado_em: null };
   }
-  return fetchLatestRelatorioAntigo();
+}
+function juntarComprasEstoque(snap, est){
+  const n = est && est.dados ? est.dados.length : 0;
+  if(!n) return snap;
+  const quando = est.sincronizado_em ? ' em ' + new Date(est.sincronizado_em).toLocaleString('pt-BR') : '';
+  const rotulo = `compras do Estoque (${n} linha${n === 1 ? '' : 's'}, atualizadas${quando})`;
+  if(!snap || !snap.dados) return { dados: est.dados.slice(), nome_arquivo: rotulo, importado_em: est.sincronizado_em || new Date().toISOString() };
+  return { dados: snap.dados.concat(est.dados), nome_arquivo: `${snap.nome_arquivo || BASE_DADOS_FILENAME} + ${rotulo}`, importado_em: snap.importado_em };
 }
 
 async function fetchLatestRelatorioAntigo(){
