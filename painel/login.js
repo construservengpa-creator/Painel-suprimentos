@@ -20,6 +20,22 @@
   const novaSenhaMsg = document.getElementById('novaSenhaMsg');
   let currentUserId = null;
 
+  // Quando o problema é o servidor e não a pessoa (projeto do Supabase suspenso
+  // por cota, fora do ar ou sem internet), devolve uma frase que diz isso.
+  // Assim a tela não manda "Login inválido" para quem digitou a senha certa.
+  function erroDeServico(error){
+    if(!error) return '';
+    const st = Number(error.status) || 0;
+    const msg = (error.message||'').toLowerCase();
+    if(st === 402 || msg.includes('restricted') || msg.includes('quota') || msg.includes('spend cap')){
+      return 'O sistema está temporariamente fora do ar: o servidor do Painel atingiu o limite do plano. Sua senha não é o problema. Avise o administrador.';
+    }
+    if(st >= 500 || (st === 0 && (msg.includes('fetch') || msg.includes('network')))){
+      return 'Não foi possível falar com o servidor do Painel. Verifique sua internet e tente de novo em alguns minutos; se continuar, avise o administrador.';
+    }
+    return '';
+  }
+
   function closeAuthDropdown(){ authDropdown.classList.remove('open'); }
   function setAuthSubpanel(nome){
     document.querySelectorAll('.auth-subtab-btn').forEach(b=>b.classList.toggle('active', b.getAttribute('data-authpanel')===nome));
@@ -56,7 +72,7 @@
     const { error } = await window.SB.auth.resetPasswordForEmail(email, {
       redirectTo: window.location.origin + window.location.pathname
     });
-    if(error){ recMsg.textContent = 'Não foi possível enviar o link. Tente novamente.'; return; }
+    if(error){ recMsg.textContent = erroDeServico(error) || 'Não foi possível enviar o link. Tente novamente.'; return; }
     recMsg.classList.add('ok');
     recMsg.textContent = 'Link enviado! Verifique seu e-mail (e o spam) para redefinir a senha.';
     recEmail.value = '';
@@ -71,7 +87,7 @@
     if(senha.length < 6){ novaSenhaMsg.textContent = 'A senha precisa ter pelo menos 6 caracteres.'; return; }
     if(senha !== confirma){ novaSenhaMsg.textContent = 'As senhas não coincidem.'; return; }
     const { error } = await window.SB.auth.updateUser({ password: senha });
-    if(error){ novaSenhaMsg.textContent = 'Não foi possível salvar a nova senha. Peça um novo link.'; return; }
+    if(error){ novaSenhaMsg.textContent = erroDeServico(error) || 'Não foi possível salvar a nova senha. Peça um novo link.'; return; }
     novaSenha.value = ''; novaSenhaConfirma.value = '';
     novaSenhaMsg.classList.add('ok');
     novaSenhaMsg.textContent = 'Senha atualizada! Você já está logado.';
@@ -239,9 +255,9 @@
     const { error } = await window.SB.auth.signInWithPassword({ email, password });
     if(error){
       const msg = (error.message||'').toLowerCase();
-      authMsg.textContent = msg.includes('confirm')
+      authMsg.textContent = erroDeServico(error) || (msg.includes('confirm')
         ? 'E-mail ainda não confirmado. Verifique a caixa de entrada (e o spam) do e-mail cadastrado antes de entrar.'
-        : 'Login inválido.';
+        : 'Login inválido.');
       return;
     }
     authPassword.value = '';
@@ -278,9 +294,9 @@
       email, password: senha, options: { data: { nome }, emailRedirectTo: window.location.origin + window.location.pathname }
     });
     if(error){
-      cadMsg.textContent = error.message && error.message.toLowerCase().includes('already registered')
+      cadMsg.textContent = erroDeServico(error) || (error.message && error.message.toLowerCase().includes('already registered')
         ? 'Já existe uma conta com esse e-mail.'
-        : 'Não foi possível criar a conta. Tente novamente.';
+        : 'Não foi possível criar a conta. Tente novamente.');
       return;
     }
     if(data && data.user){
