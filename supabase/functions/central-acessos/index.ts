@@ -8,7 +8,7 @@
 //
 // Projetos:
 //   painel  — este projeto (Suprimentos, CAP-Refeições, Validador Email). Chave automática.
-//   notas   — Controle_Documentos-Fiscais. Secret NOTAS_SERVICE_ROLE_KEY.
+//   notas   — Controle de Notas: o mesmo projeto, no schema controle_notas. Chave automática.
 //   estoque — almoxarifado: o MESMO projeto do Painel (Painel no schema painel, Estoque no public). Chave automática.
 // Sem o secret de um projeto, as ações daquele app respondem com o aviso de configuração.
 //
@@ -19,7 +19,7 @@ const PAINEL_URL = Deno.env.get("SUPABASE_URL")!;
 const PAINEL_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const PROJETOS: Record<string, { url: string; key: string | undefined }> = {
   painel: { url: PAINEL_URL, key: PAINEL_KEY },
-  notas: { url: Deno.env.get("NOTAS_SUPABASE_URL") || "https://kygainafarusnsstvvhc.supabase.co", key: Deno.env.get("NOTAS_SERVICE_ROLE_KEY") },
+  notas: { url: PAINEL_URL, key: PAINEL_KEY },
   estoque: { url: PAINEL_URL, key: PAINEL_KEY },
 };
 const BANIDO = "876000h"; // ~100 anos
@@ -155,7 +155,7 @@ async function sincronizar(usuarioId: string, appId: string): Promise<string> {
   if (appId === "estoque") return await sincronizarEstoque(usuarioId);
   if (appId !== "notas") return "esta aplicação ainda não recebe a sincronização automática (ajuste manual no app)";
   const p = projeto("notas");
-  const notas = createClient(p.url, p.key, { auth: { persistSession: false } });
+  const notas = createClient(p.url, p.key, { db: { schema: "controle_notas" }, auth: { persistSession: false } });
   const { data: ua } = await db.from("acesso_usuario_apps").select("conta_id").eq("usuario_id", usuarioId).eq("app_id", appId).maybeSingle();
   if (!ua?.conta_id) return "sem login vinculado";
   const { data: u } = await db.from("acesso_usuarios").select("nome").eq("id", usuarioId).maybeSingle();
@@ -282,10 +282,10 @@ async function importarEstoque() {
   return { pessoas: nPessoas, obras: nObras };
 }
 
-// Notas: traz pessoas, perfis e obras do outro projeto para a central
+// Notas: traz pessoas, perfis e obras do Controle de Notas para a central
 async function importarNotas() {
   const p = projeto("notas");
-  const notas = createClient(p.url, p.key, { auth: { persistSession: false } });
+  const notas = createClient(p.url, p.key, { db: { schema: "controle_notas" }, auth: { persistSession: false } });
   const [{ data: perfis, error: e1 }, { data: obras, error: e2 }, { data: vals }] = await Promise.all([
     notas.from("profiles").select("id,name,email,role,coluna,active"),
     notas.from("obras").select("id,nome,codigo,active"),
@@ -439,7 +439,7 @@ Deno.serve(async (req) => {
     }
 
     if (acao === "bloquear" || acao === "desbloquear") {
-      // Painel, CAP-Refeições e Estoque usam o mesmo login: bloqueá-lo tiraria a pessoa de todos de uma vez
+      // Painel, CAP-Refeições, Notas e Estoque usam o mesmo login: bloqueá-lo tiraria a pessoa de todos de uma vez
       if (acao === "bloquear") {
         const { data: ativos } = await db.from("acesso_usuario_apps").select("app_id, acesso_aplicacoes(nome)").eq("conta_id", contaId).neq("app_id", appId).eq("ativo", true);
         const nomes = (ativos || []).filter((o) => !(["suprimentos", "validador-email"].includes(appId) && ["suprimentos", "validador-email"].includes(o.app_id)))

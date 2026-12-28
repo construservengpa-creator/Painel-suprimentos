@@ -16,7 +16,7 @@ Aba **🛡️ Central de acessos** no Painel (só administrador). Um cadastro de
 | Suprimentos (Painel) | Estoque (schema `painel`) | trigger → `painel.perfis` (o papel sai das permissões: ver tabela abaixo) | função `central-acessos` |
 | Validador Email | Estoque (schema `painel`) | trigger → `painel.validador_email_acesso` | mesmo login do Painel |
 | CAP-Refeições | Estoque (schema `medicoes`) | trigger → `medicoes.usuarios` (`perms`, `perfil`, `obras`, `ativo`) | função `central-acessos` (login vira `LOGIN@rafinfraestrutura.com.br`) |
-| Notas | Controle_Documentos-Fiscais | função `central-acessos` → `profiles` (role/coluna/active) e `validador_acessos` (obras) | função, com o secret `NOTAS_SERVICE_ROLE_KEY` |
+| Notas | Estoque (schema `controle_notas`) | função `central-acessos` → `profiles` (role/coluna/active) e `validador_acessos` (obras) | função `central-acessos` (mesmo projeto) |
 | Estoque | almoxarifado (qjmqburjyqlgwjihvlgp) | função `central-acessos` → `profiles` (papel, setor, ativo, `obras_vinculadas`, `aprova_requisicoes`) | função `central-acessos` (mesmo projeto) |
 
 **A central é a fonte da verdade.** Ajustes feitos dentro de cada app continuam funcionando, mas são sobrescritos na próxima vez que a central salvar aquela pessoa naquela aplicação.
@@ -65,10 +65,8 @@ o resto sincroniza normalmente e a marcação antiga do app continua valendo.
 
 1. **SQL Editor** do projeto do Estoque (leia antes `MIGRACAO-ESTOQUE.md`): rode `supabase/central_acessos.sql` inteiro. Pode rodar de novo quando quiser.
 2. **Edge Functions → Deploy a new function**, nome `central-acessos`, conteúdo de `supabase/functions/central-acessos/index.ts`, com **Verify JWT ligado**.
-3. **Edge Functions → Secrets** (para ligar login/senha dos outros projetos):
-   - `NOTAS_SERVICE_ROLE_KEY` — *Project Settings › API › service_role* do projeto Controle_Documentos-Fiscais.
-   Sem ele a central funciona, só não troca senha no Notas (aparece um aviso na tela).
-4. No Painel, aba **Central de acessos → Importar usuários existentes**. Traz quem já usa o Painel, o Validador Email, o CAP-Refeições e (com os secrets) o Notas e o Estoque, reconhecendo a mesma pessoa pelo e-mail. Nada muda dentro dos apps na importação.
+3. Secrets: nenhum. Todas as aplicações estão no mesmo projeto e a chave de serviço é automática.
+4. No Painel, aba **Central de acessos → Importar usuários existentes**. Traz quem já usa o Painel, o Validador Email, o CAP-Refeições, o Notas e o Estoque, reconhecendo a mesma pessoa pelo e-mail. Nada muda dentro dos apps na importação.
 5. Confira as pessoas repetidas (mesma pessoa com e-mails diferentes em apps diferentes) e os perfis `Personalizado · Nome` criados para quem tinha permissões individuais no CAP-Refeições.
 
 ## Senhas
