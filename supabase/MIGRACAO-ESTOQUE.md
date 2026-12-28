@@ -18,4 +18,6 @@ Desde a virada, tudo roda no projeto **Estoque** (`qjmqburjyqlgwjihvlgp`), cada 
   *Project Settings › Data API › Exposed schemas*: mantenha os dois iguais).
 - CAP-Refeições 3.3.6 não baixa mais tudo a cada 45 s: pergunta a `medicoes.marcas_dados()` o que mudou e lê só isso.
   Os contadores são mantidos pelos gatilhos `marca_alteracao` (tabela `medicoes.marcas`).
-- Edge Functions no projeto: `central-acessos`, `compras-estoque-sync`, `status-solicitacoes`, `fotos-compactar`.
+- Edge Functions no projeto: `central-acessos`, `compras-estoque-sync`, `status-solicitacoes`, `fotos-compactar`,
+  `jarvis` (secrets `GROQ_API_KEY` e, de reserva, `ANTHROPIC_API_KEY`) e `notificar-contratos` (verify_jwt desligado; agenda
+  `notificar-contratos-whatsapp`).
