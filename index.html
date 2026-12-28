@@ -4,7 +4,7 @@
 <head>
 <meta charset="UTF-8">
 <!-- capivara-biometria:inicio -->
-<script data-sessao="sb-xuukjnpkltvgzjfgivnd-auth-token" data-projeto="https://xuukjnpkltvgzjfgivnd.supabase.co" data-apikey="sb_publishable_67e6uHmdZJw2MU6QRht-gg_Qw6fioLY">
+<script data-sessao="sb-painel-auth-token" data-projeto="https://qjmqburjyqlgwjihvlgp.supabase.co" data-apikey="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFqbXFidXJqeXFsZ3dqaWh2bGdwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODg4NzU0NzIsImV4cCI6MjEwNDQ1MTQ3Mn0.cOdmVw3W0HCilACqZIVFMCwsr6zxA0g_3CreKIuk9kw">
 /* Capivara · entrar e desbloquear com digital ou rosto (biometria do próprio aparelho, via WebAuthn).
  *
  * Fonte única. Este mesmo código vai embutido (entre os comentários
@@ -674,9 +674,9 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
 <script>window.supabase || document.write('<script src="https://unpkg.com/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"><\/script>');</script>
 <script>
-  const SUPABASE_URL = 'https://xuukjnpkltvgzjfgivnd.supabase.co';
-  const SUPABASE_ANON_KEY = 'sb_publishable_67e6uHmdZJw2MU6QRht-gg_Qw6fioLY';
-  window.SB = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  const SUPABASE_URL = 'https://qjmqburjyqlgwjihvlgp.supabase.co';
+  const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFqbXFidXJqeXFsZ3dqaWh2bGdwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODg4NzU0NzIsImV4cCI6MjEwNDQ1MTQ3Mn0.cOdmVw3W0HCilACqZIVFMCwsr6zxA0g_3CreKIuk9kw';
+  window.SB = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { db: { schema: 'painel' }, auth: { storageKey: 'sb-painel-auth-token' } });
 
   /* ============================================================
      PERFIL DE ACESSO E ASSUNTOS ("TEMAS") DO PAINEL
@@ -3308,7 +3308,7 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
 <script src="painel/ranking-fornecedores.js?v=069e03bf"></script>
 <script src="painel/cotacoes-creditos.js?v=915dcff2"></script>
 
-<script src="painel/login.js?v=5459423f"></script>
+<script src="painel/login.js?v=f4f79cca"></script>
 
 <!-- Validador Email: o botão só aparece para quem tem linha em validador_email_acesso (RLS: cada um só vê a própria). -->
 <script>
@@ -3642,7 +3642,7 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
 </aside>
 <div class="chat-toast-pilha" id="chatToasts" aria-live="polite"></div>
 
-<script src="painel/chat.js?v=44d948e0"></script>
+<script src="painel/chat.js?v=a148aee7"></script>
 
 <!-- ===== Controle de inatividade (padrão Capivara): desconecta após 10 minutos sem uso =====
      Conta como uso: clique, toque, tecla, rolagem ou movimento do mouse em qualquer aba aberta deste
@@ -3651,13 +3651,12 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
      Quem fecha o navegador e volta depois de 10 minutos também é desconectado ao abrir. -->
 <script>
 (function(){
-  var PROJETO = 'xuukjnpkltvgzjfgivnd';                          // projeto Supabase deste app
   function cliente(){ return window.SB; }
-  function sairDoApp(){ return window.SB.auth.signOut(); }              // o mesmo "Sair" do app
+  function sairDoApp(){ return window.SB.auth.signOut({ scope: 'local' }); }              // o mesmo "Sair" do app
 
   var LIMITE = 10 * 60 * 1000, AVISO = 60 * 1000;
-  var CHAVE_SESSAO = 'sb-' + PROJETO + '-auth-token';
-  var CHAVE_USO = 'capivara_ultimo_uso_' + PROJETO;
+  var CHAVE_SESSAO = 'sb-painel-auth-token';   // sessão do Painel, separada da do Estoque (mesmo projeto Supabase)
+  var CHAVE_USO = 'capivara_ultimo_uso_painel';
   var CHAVE_MSG = 'capivara_saiu_inatividade';
   var memoria = 0, gravadoEm = 0, saindo = false, caixa = null;
 
@@ -3960,7 +3959,7 @@ html[data-tema="estoque"] .cpa-date{color-scheme:light;}
 <script src="fornecedor-ficha.js"></script>
 <script src="leitor-proposta-nucleo.js?v=20261204b"></script>
 <script src="leitor-proposta.js?v=20261204b"></script>
-<script src="cotacao-certame.js?v=20261204"></script>
+<script src="cotacao-certame.js?v=20261228"></script>
 <script src="central-acessos.js?v=7"></script>
 <script>
   // Solicitações → Cotação: leva as linhas filtradas para um novo certame

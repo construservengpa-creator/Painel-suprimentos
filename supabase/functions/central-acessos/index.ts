@@ -9,10 +9,10 @@
 // Projetos:
 //   painel  — este projeto (Suprimentos, CAP-Refeições, Validador Email). Chave automática.
 //   notas   — Controle_Documentos-Fiscais. Secret NOTAS_SERVICE_ROLE_KEY.
-//   estoque — almoxarifado. Secret ESTOQUE_SERVICE_ROLE_KEY (perfil, obras e "aprova requisições" vão para profiles).
+//   estoque — almoxarifado: o MESMO projeto do Painel (Painel no schema painel, Estoque no public). Chave automática.
 // Sem o secret de um projeto, as ações daquele app respondem com o aviso de configuração.
 //
-// Publicar no projeto xuukjnpkltvgzjfgivnd (painel_suprimentos) com verify_jwt = true.
+// Publicar no projeto qjmqburjyqlgwjihvlgp (Estoque) com verify_jwt = true.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const PAINEL_URL = Deno.env.get("SUPABASE_URL")!;
@@ -20,7 +20,7 @@ const PAINEL_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const PROJETOS: Record<string, { url: string; key: string | undefined }> = {
   painel: { url: PAINEL_URL, key: PAINEL_KEY },
   notas: { url: Deno.env.get("NOTAS_SUPABASE_URL") || "https://kygainafarusnsstvvhc.supabase.co", key: Deno.env.get("NOTAS_SERVICE_ROLE_KEY") },
-  estoque: { url: Deno.env.get("ESTOQUE_SUPABASE_URL") || "https://qjmqburjyqlgwjihvlgp.supabase.co", key: Deno.env.get("ESTOQUE_SERVICE_ROLE_KEY") },
+  estoque: { url: PAINEL_URL, key: PAINEL_KEY },
 };
 const BANIDO = "876000h"; // ~100 anos
 
@@ -33,7 +33,7 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
 class Erro extends Error { constructor(msg: string, public status = 400) { super(msg); } }
 
-const db = createClient(PAINEL_URL, PAINEL_KEY, { auth: { persistSession: false } });
+const db = createClient(PAINEL_URL, PAINEL_KEY, { db: { schema: "painel" }, auth: { persistSession: false } });
 
 // ------------------------------------------------------------------ auth admin genérico (qualquer projeto)
 type Conta = { id: string; email: string; last_sign_in_at?: string; banned_until?: string; created_at?: string };
@@ -439,6 +439,13 @@ Deno.serve(async (req) => {
     }
 
     if (acao === "bloquear" || acao === "desbloquear") {
+      // Painel, CAP-Refeições e Estoque usam o mesmo login: bloqueá-lo tiraria a pessoa de todos de uma vez
+      if (acao === "bloquear") {
+        const { data: ativos } = await db.from("acesso_usuario_apps").select("app_id, acesso_aplicacoes(nome)").eq("conta_id", contaId).neq("app_id", appId).eq("ativo", true);
+        const nomes = (ativos || []).filter((o) => !(["suprimentos", "validador-email"].includes(appId) && ["suprimentos", "validador-email"].includes(o.app_id)))
+          .map((o: any) => o.acesso_aplicacoes?.nome || o.app_id);
+        if (nomes.length) throw new Erro(`Este login também entra em ${nomes.join(", ")}. Para tirar só ${app.nome}, desative o acesso a ${app.nome} na central.`);
+      }
       await gotrue(proj, `/admin/users/${contaId}`, { method: "PUT", body: JSON.stringify({ ban_duration: acao === "bloquear" ? BANIDO : "none" }) });
       // o mesmo login pode servir a mais de uma aplicação do projeto (ex.: Suprimentos e Validador Email)
       const { data: outros } = await db.from("acesso_usuario_apps").select("app_id").eq("conta_id", contaId).neq("app_id", appId);

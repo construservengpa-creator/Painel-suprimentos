@@ -266,7 +266,7 @@
   });
 
   document.getElementById('btnLogout').addEventListener('click', async ()=>{
-    await window.SB.auth.signOut();
+    await window.SB.auth.signOut({ scope: 'local' });
     await refreshAuthUI();
     closeAuthDropdown();
   });
@@ -291,7 +291,7 @@
     // o link de confirmação do e-mail volta para este mesmo painel (sem isto o
     // Supabase usa a "Site URL" do projeto, que pode não ser o endereço do painel)
     const { data, error } = await window.SB.auth.signUp({
-      email, password: senha, options: { data: { nome }, emailRedirectTo: window.location.origin + window.location.pathname }
+      email, password: senha, options: { data: { nome, app: 'painel' }, emailRedirectTo: window.location.origin + window.location.pathname }
     });
     if(error){
       cadMsg.textContent = erroDeServico(error) || (error.message && error.message.toLowerCase().includes('already registered')

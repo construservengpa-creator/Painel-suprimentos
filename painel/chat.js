@@ -269,11 +269,11 @@
     desligarTempoReal();
     try{
       canal = SB.channel('chat-painel-' + uid)
-        .on('postgres_changes', { event:'INSERT', schema:'public', table:'chat_mensagens' }, (p)=>{
+        .on('postgres_changes', { event:'INSERT', schema:'painel', table:'chat_mensagens' }, (p)=>{
           const add = p && p.new && window.temaLiberado(p.new.assunto) && juntar([p.new]);
           if(add) chegaram(add);
         })
-        .on('postgres_changes', { event:'DELETE', schema:'public', table:'chat_mensagens' }, (p)=>{
+        .on('postgres_changes', { event:'DELETE', schema:'painel', table:'chat_mensagens' }, (p)=>{
           const id = p && p.old && p.old.id;
           if(id == null) return;
           const antes = msgs.length;

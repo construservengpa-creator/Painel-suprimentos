@@ -5,7 +5,7 @@
 // Autenticação: o token de login do usuário no Supabase do ESTOQUE (outro projeto), conferido na API de auth
 // do estoque; o usuário precisa estar ativo lá — o mesmo esquema da receber-nota-estoque do Controle de Notas.
 // verify_jwt fica desligado de propósito: o token é do outro projeto e é conferido aqui.
-// Publicada no projeto Supabase xuukjnpkltvgzjfgivnd (painel_suprimentos), verify_jwt = false.
+// Publicada no projeto Supabase qjmqburjyqlgwjihvlgp (Estoque; o Painel fica no schema painel), verify_jwt = false.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const ESTOQUE_URL = "https://qjmqburjyqlgwjihvlgp.supabase.co";
@@ -54,7 +54,7 @@ Deno.serve(async (req) => {
     .slice(0, MAX_SOLICITACOES);
   if (!nums.length) return json({ itens: [], importadoEm: null });
 
-  const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { db: { schema: "painel" } });
   const itens: unknown[] = [];
   for (let de = 0; ; de += 1000) {
     const { data, error } = await admin.from("sienge_itens").select(CAMPOS).in("num_solicitacao", nums)

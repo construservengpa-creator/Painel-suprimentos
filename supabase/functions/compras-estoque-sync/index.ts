@@ -8,7 +8,7 @@
 // função compras_fornecedores_do_painel de lá, COM O MESMO LOGIN (scripts/compras_fornecedores_painel.sql do Estoque).
 // Se a parte dos fornecedores falhar, as compras seguem.
 // verify_jwt fica desligado de propósito: o token é do outro projeto e é conferido aqui (mesmo esquema da status-solicitacoes).
-// Publicada no projeto Supabase xuukjnpkltvgzjfgivnd (painel_suprimentos), verify_jwt = false.
+// Publicada no projeto Supabase qjmqburjyqlgwjihvlgp (Estoque; o Painel fica no schema painel), verify_jwt = false.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const ESTOQUE_URL = "https://qjmqburjyqlgwjihvlgp.supabase.co";
@@ -51,7 +51,7 @@ Deno.serve(async (req) => {
   if (linhas.length > MAX_LINHAS) return json({ error: "Compras demais para uma foto só." }, 413);
 
   // 4) troca a foto no Painel
-  const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { db: { schema: "painel" } });
   const por = String(perfis[0].nome || perfis[0].email || user.email || user.id);
   const { data, error } = await admin.rpc("compras_estoque_substituir", { p_linhas: linhas, p_por: por });
   if (error) { console.error("compras_estoque_substituir", error); return json({ error: "Erro ao gravar no Painel de Suprimentos." }, 500); }

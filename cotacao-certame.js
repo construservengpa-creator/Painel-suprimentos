@@ -1458,7 +1458,7 @@
     if (S.canal || !SB() || !(window.PERFIL || {}).logado) return;
     try {
       S.canal = SB().channel('cotacao-certame')
-        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'cotacao_convites' }, payload => {
+        .on('postgres_changes', { event: 'UPDATE', schema: 'painel', table: 'cotacao_convites' }, payload => {
           const n = payload.new || {};
           if (n.status === 'respondido' && n.respondido_via === 'link') {
             const f = S.fornecedores.find(x => x.id === n.fornecedor_id);

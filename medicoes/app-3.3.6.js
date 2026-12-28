@@ -1,4 +1,4 @@
-/* CAP-Refeições 3.3.5 — programa e Supabase; PDF, QR e compactação ficam em lib-*.js (carregados depois) */
+/* CAP-Refeições 3.3.6 — programa e Supabase; PDF, QR e compactação ficam em lib-*.js (carregados depois) */
 /* o sistema não deve ser aberto dentro de outra página (proteção contra cliques induzidos) */
 if(window.top!==window.self){try{window.top.location=window.self.location}catch(e){}document.documentElement.style.display='none'}
 
@@ -490,6 +490,27 @@ async function lerTudo(mk,max){
     if(fim)break;
   }
   return out}
+/* v3.3.6: leitura incremental. O banco conta as alterações de cada tabela (medicoes.marcas_dados): se nada mudou, usa o que já foi lido;
+   se só entrou/mudou linha, baixa as linhas alteradas; se algo foi apagado — ou a cada 2 h, ou se mudou usuário/perfil — lê tudo de novo.
+   O que foi lido fica em texto, para a tela nunca mexer na cópia. */
+const INC={uid:null,lidas:{},cheia:0};
+async function incInicio(){
+  let m=null;try{const {data,error}=await sb.rpc('marcas_dados');if(!error&&data&&data.t&&data.em)m=data}catch(e){}
+  if(!m)return null;   // servidor sem os contadores: lê tudo, como antes
+  const uid=USER&&USER.id||null,acesso=JSON.stringify([m.t.usuarios||0,m.t.perfis||0]);
+  if(INC.uid!==uid||INC.acesso!==acesso||INC.dia!==today()||Date.now()-INC.cheia>72e5){INC.uid=uid;INC.acesso=acesso;INC.dia=today();INC.cheia=Date.now();INC.lidas={}}
+  return {m,lidas:INC.lidas}}
+async function incLer(inc,tab,chave,ler,porLinha){
+  if(!inc)return ler(null);
+  const [alt,exc]=inc.m.t[tab]||[0,0],ant=inc.lidas[chave];let r;
+  if(ant&&ant.alt===alt&&ant.exc===exc)return JSON.parse(ant.txt);
+  if(ant&&porLinha&&ant.exc===exc){   // 10 min de folga: gravações que ainda estavam terminando na leitura anterior
+    const novas=await ler(new Date(new Date(ant.em).getTime()-6e5).toISOString()),ids=new Map(novas.map(x=>[String(x.id),x]));
+    r=JSON.parse(ant.txt).map(x=>{const n=ids.get(String(x.id));if(n){ids.delete(String(x.id));return n}return x}).concat([...ids.values()])
+  }else r=await ler(null);
+  if(!r||r.error)return r;
+  inc.lidas[chave]={alt,exc,em:inc.m.em,txt:JSON.stringify(Array.isArray(r)?r:{data:r.data,error:null})};
+  return r}
 async function loadAll(){
   if(!(await sessaoValida()))throw new Error('Sem conexão com o servidor (sessão não renovada)');   // v2.9.8: sem sessão o servidor responderia como visitante (tudo vazio)
   const g0=SYNC.gen; // quantas gravações este aparelho já tinha feito quando a leitura começou
@@ -497,15 +518,18 @@ async function loadAll(){
   // v3.3.0: todas as leituras saem AO MESMO TEMPO (antes: uma depois da outra, ~20 idas e voltas ao servidor)
   const LIDAS={};   // v2.9.3: empresas e terceirizadas vêm da mesma tabela — lê uma vez só
   const tabs=Object.entries(TABLES);
-  const lerTab=t=>LIDAS[t]||(LIDAS[t]=lerTudo(()=>{let q=sb.from(t).select('id,data').order('id');
-      if(t==='registros'){const lim=addDays(today(),-(CFG.DIAS_HISTORICO||400));q=q.gte('data->>data',lim)}return q}));   // v2.9.1: em páginas
+  const inc=await incInicio();   // v3.3.6: só baixa o que mudou no servidor desde a última leitura
+  const consTab=(t,desde)=>()=>{let q=sb.from(t).select('id,data').order('id');
+      if(t==='registros'){const lim=addDays(today(),-(CFG.DIAS_HISTORICO||400));q=q.gte('data->>data',lim)}
+      if(desde)q=q.gte('updated_at',desde);return q};
+  const lerTab=t=>LIDAS[t]||(LIDAS[t]=incLer(inc,t,t,desde=>lerTudo(consTab(t,desde)),true));   // v2.9.1: em páginas
   const pTabs=Promise.all(tabs.map(([k,t])=>lerTab(t)));pTabs.catch(()=>{});
-  const pC=sb.from('config').select('data').eq('id','contratada').maybeSingle();
-  const pHz=sb.from('config').select('data').eq('id','horarios').maybeSingle();
-  const pLg=sb.from('config').select('data').eq('id','lgpd').maybeSingle();
-  const pFc=lerTudo(()=>sb.from('config').select('id,data').like('id','fech:%').order('id')).catch(()=>null);   // v2.9.9 · v2.9.11: dias validados (like — a faixa >= 'fech:' < 'fech;' não funciona com o idioma do banco)
-  const pA=lerTudo(()=>sb.from('auditoria').select('id,data,ip,user_agent,created_at').order('created_at',{ascending:false}),3000).then(d=>({data:d,error:null}),e=>({data:null,error:e}));
-  const pArq=sb.from('auditoria_arquivos').select('id,de,ate,qtd,criado_em').order('criado_em',{ascending:false});
+  const pC=incLer(inc,'config','contratada',()=>sb.from('config').select('data').eq('id','contratada').maybeSingle());
+  const pHz=incLer(inc,'config','horarios',()=>sb.from('config').select('data').eq('id','horarios').maybeSingle());
+  const pLg=incLer(inc,'config','lgpd',()=>sb.from('config').select('data').eq('id','lgpd').maybeSingle());
+  const pFc=incLer(inc,'config','fech',()=>lerTudo(()=>sb.from('config').select('id,data').like('id','fech:%').order('id'))).catch(()=>null);   // v2.9.9 · v2.9.11: dias validados (like — a faixa >= 'fech:' < 'fech;' não funciona com o idioma do banco)
+  const pA=incLer(inc,'auditoria','auditoria',desde=>lerTudo(()=>{let q=sb.from('auditoria').select('id,data,ip,user_agent,created_at').order('created_at',{ascending:false});if(desde)q=q.gte('created_at',desde);return q},3000),true).then(d=>d.sort((x,y)=>x.created_at<y.created_at?1:x.created_at>y.created_at?-1:0).slice(0,3000)).then(d=>({data:d,error:null}),e=>({data:null,error:e}));
+  const pArq=incLer(inc,'auditoria_arquivos','auditoria_arquivos',()=>sb.from('auditoria_arquivos').select('id,de,ate,qtd,criado_em').order('criado_em',{ascending:false}));
   const dadosTabs=await pTabs;
   tabs.forEach(([k,t],i)=>{const data=dadosTabs[i];
     const linhas=(data||[]).map(r=>({...(r.data&&typeof r.data==='object'&&!Array.isArray(r.data)?r.data:{}),id:r.id}));
@@ -549,6 +573,7 @@ async function loadAll(){
    Sem internet, as refeições ficam "a enviar". Se a página recarregar (o Safari faz isso sozinho) elas sumiam da memória. Agora registros,
    sobras e linhas da Auditoria ainda não confirmados pelo servidor ficam guardados neste aparelho (só do mesmo usuário, até 3 dias) e são
    reenviados quando o sistema abre de novo. Já no servidor, ou a mesma refeição já lançada de novo: ignorados. Outro usuário: descartados. */
+const UID_ANTIGO={'7662a7cb-292e-41fa-b32b-bd8f7bbd7a21':'18050534-36c6-4f89-bb21-3f6b2d212596','cc4aa83f-fb0f-464e-9a56-ac25651514bc':'9be97d29-08f2-4b56-b757-b5efd5309e74','e6a898ad-88fd-4e77-84f4-2cdb0349ee4a':'75e460b1-3f26-43e9-9ede-33ca3de9c850'};
 const PEND_KEY='sismed_pendentes',PEND_TABS=['registros','sobras'];
 function pendGuardar(){try{if(!USER||!LAST)return;const rows=[],del=[];
     PEND_TABS.forEach(k=>{const tem=new Set();(S[k]||[]).forEach(r=>{tem.add(r.id);if(LAST[k]&&LAST[k][r.id]===undefined)rows.push({k,r:rowOf(k,r)})});
@@ -558,6 +583,7 @@ function pendGuardar(){try{if(!USER||!LAST)return;const rows=[],del=[];
     localStorage.setItem(PEND_KEY,JSON.stringify({uid:USER.id,em:Date.now(),rows,aud,del}))}catch(e){}}
 function pendRecuperar(semRede){let P=null;try{P=JSON.parse(localStorage.getItem(PEND_KEY)||'null')}catch(e){}
   const z={n:0,a:0,d:0};if(!P||!USER)return z;
+  if(UID_ANTIGO[P.uid])P.uid=UID_ANTIGO[P.uid];   // v3.3.6: o login passou a ser o do Estoque (mesma pessoa, outro número)
   if(P.uid!==USER.id){try{localStorage.removeItem(PEND_KEY)}catch(e){}return z}   // de outra pessoa: descarta (v2.9.8: sem prazo — antes, 3 dias)
   const d0=DESCARTADAS;
   // semRede: os dados vieram do que está guardado neste aparelho (e não do servidor) — o que está aqui ainda não foi enviado: continua "a enviar"
@@ -731,9 +757,9 @@ async function enterApp(){
   if(!uidU&&(semRede||ehFalhaRede(errU)))uidU=await uidAtual();
   USER=S.users.find(u=>u.id===uidU);
   if(!USER&&(semRede||ehFalhaRede(errU))){lstatus('Sem conexão com o servidor. Tente de novo quando a internet voltar.',true);return false}
-  if(!USER){lstatus('Seu usuário ainda não está liberado no sistema. Peça ao administrador.',true);await sb.auth.signOut();return false}
+  if(!USER){lstatus('Seu usuário ainda não está liberado no sistema. Peça ao administrador.',true);await sb.auth.signOut({scope:'local'});return false}
   if(USER.status==='pendente'){$('l-wait-user').textContent=(USER.login||'').toUpperCase();lshow('l-wait');lstatus('');USER=null;return false}
-  if(USER.ativo===false){lstatus('Usuário inativo. Procure o administrador.',true);await sb.auth.signOut();USER=null;return false}
+  if(USER.ativo===false){lstatus('Usuário inativo. Procure o administrador.',true);await sb.auth.signOut({scope:'local'});USER=null;return false}
   try{localStorage.setItem(CACHE_UID,USER.id)}catch(e){}
   {const z=pendRecuperar(semRede);if(z.n||z.a||z.d){save();if(z.n&&!semRede)setTimeout(()=>toast(`${z.n} ${z.n===1?'registro feito sem internet foi recuperado':'registros feitos sem internet foram recuperados'} e ${z.n===1?'está sendo enviado':'estão sendo enviados'} ao servidor.`,'warn'),1200)}}   // v2.9.7 / v2.9.8
   estRecuperar();inativToque(true);$('l-inativo').hidden=true;
@@ -1098,13 +1124,13 @@ $('su-go').onclick=doSignup;$('b-go').onclick=doBootstrap;
 $('l-sent-back').onclick=()=>{lshow('l-form');lstatus('')};
 $('l-sent-sim').onclick=async()=>{if(window.__simularConfirmacao){await window.__simularConfirmacao($('l-sent-email').textContent.toLowerCase());await enterApp()}};
 $('l-wait-check').onclick=async()=>{lstatus('Verificando…');if(await enterApp())lstatus('');else if(!$('l-wait').hidden)lstatus('Ainda aguardando aprovação.')};
-$('l-wait-out').onclick=async()=>{await sb.auth.signOut();lshow('l-form');lstatus('')};
+$('l-wait-out').onclick=async()=>{await sb.auth.signOut({scope:'local'});lshow('l-form');lstatus('')};
 async function doLogout(o){o=o&&o.inativo?o:{};   // o: {inativo:true, motivo} quando é a saída automática por inatividade (v2.8.7)
   closeScanner();try{fotoFechar();mfotoReset()}catch(e){}$('user-menu').hidden=true;if(USER){audit('logout',o.motivo||'');save();if(SYNC.pending){await sync()}
     if(SYNC.pending&&!o.inativo&&!(doLogout.aviso&&Date.now()-doLogout.aviso<30000)){doLogout.aviso=Date.now();
       toast('Há alterações que ainda não foram enviadas ao servidor (sem conexão). Conecte à internet e saia de novo. Para sair mesmo assim, toque em Sair outra vez: elas só serão enviadas quando VOCÊ entrar de novo neste aparelho, e se perdem se outra pessoa entrar antes.','warn');return}}
   doLogout.aviso=0;[()=>{UEDIT=null;fillUser()},()=>{CEDIT=null;fillColab()},()=>{EEDIT=null;fillEmpresa()},()=>{OEDIT=null;fillObra();obraForm(false)},()=>{PFEDIT=null;fillPerfil()},()=>{CTREDIT=null;fillContrato()},()=>{KEDIT=null;fillContratada()}].forEach(f=>{try{f()}catch(e){}});
-  await sessaoEncerra();USER=null;await sb.auth.signOut(o.inativo?{scope:'local'}:undefined);$('l-inativo').hidden=true;
+  await sessaoEncerra();USER=null;await sb.auth.signOut({scope:'local'});$('l-inativo').hidden=true;
   // LGPD/segurança: nada do usuário que saiu fica guardado no aparelho (o que ainda não foi enviado fica só na memória desta aba)
   try{localStorage.removeItem(CACHE_KEY);localStorage.removeItem(CACHE_UID)}catch(e){}
   if(!SYNC.pending){S=fresh();snapshot()}NOTIFS=[];MSGS=[];CUR=null;try{fotoReset()}catch(e){}$('confirm-card').hidden=true;
@@ -1317,7 +1343,7 @@ function abrirMinhaSenha(obrig){SENHA_OBRIG=obrig===true;['ms-atual','ms-nova','
   $('ms-modal').classList.add('on');setTimeout(()=>$('ms-atual').focus(),50)}
 $('ms-close').onclick=()=>{if(!SENHA_OBRIG)$('ms-modal').classList.remove('on')};
 $('ms-cancel').onclick=async()=>{if(!SENHA_OBRIG){$('ms-modal').classList.remove('on');return}
-  try{await sb.auth.signOut()}catch(e){}location.reload()};
+  try{await sb.auth.signOut({scope:'local'})}catch(e){}location.reload()};
 $('ms-modal').addEventListener('keydown',e=>{if(e.key==='Escape'&&SENHA_OBRIG){e.preventDefault();e.stopPropagation()}},true);
 $('ms-go').onclick=async()=>{
   const atual=$('ms-atual').value,nova=$('ms-nova').value,rep=$('ms-rep').value;const err=$('ms-err');const show=m=>{err.hidden=false;err.textContent=m};
@@ -5914,7 +5940,7 @@ function obraForm(on){const c=$('o-cols');if(!c)return;const era=c.classList.con
 const EST_KEY='sismed_estornos';let ESTORNOS={};   // id do registro → {motivo, lote, em}
 function estGuardar(){try{if(!USER)return;if(!Object.keys(ESTORNOS).length){localStorage.removeItem(EST_KEY);return}localStorage.setItem(EST_KEY,JSON.stringify({uid:USER.id,l:ESTORNOS}))}catch(e){}}
 function estRecuperar(){ESTORNOS={};try{const v=JSON.parse(localStorage.getItem(EST_KEY)||'null');if(!v)return;
-  if(!USER||v.uid!==USER.id||!v.l||typeof v.l!=='object'){localStorage.removeItem(EST_KEY);return}   // de outra pessoa: descarta
+  if(v.uid&&UID_ANTIGO[v.uid])v.uid=UID_ANTIGO[v.uid];if(!USER||v.uid!==USER.id||!v.l||typeof v.l!=='object'){localStorage.removeItem(EST_KEY);return}   // de outra pessoa: descarta
   Object.entries(v.l).forEach(([id,e])=>{if(RX_ID.test(id)&&e&&typeof e.motivo==='string'&&e.motivo.trim().length>=5)ESTORNOS[id]={motivo:e.motivo.trim().slice(0,500),lote:typeof e.lote==='string'&&RX_ID.test(e.lote)?e.lote:null,em:typeof e.em==='string'?e.em:''}})}catch(e){}}
 function estMarcar(regs,motivo,lote){const em=new Date().toISOString();regs.forEach(r=>{ESTORNOS[r.id]={motivo:String(motivo).trim().slice(0,500),lote:lote||null,em}});estGuardar()}
 // a refeição que o servidor não deixou estornar volta para a tela, como está no servidor

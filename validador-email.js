@@ -8,9 +8,9 @@
 (function () {
   "use strict";
 
-  const SUPABASE_URL = "https://xuukjnpkltvgzjfgivnd.supabase.co";
-  const SUPABASE_ANON_KEY = "sb_publishable_67e6uHmdZJw2MU6QRht-gg_Qw6fioLY";
-  const SB = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  const SUPABASE_URL = "https://qjmqburjyqlgwjihvlgp.supabase.co";
+  const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFqbXFidXJqeXFsZ3dqaWh2bGdwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODg4NzU0NzIsImV4cCI6MjEwNDQ1MTQ3Mn0.cOdmVw3W0HCilACqZIVFMCwsr6zxA0g_3CreKIuk9kw";
+  const SB = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { db: { schema: 'painel' }, auth: { storageKey: 'sb-painel-auth-token' } });
 
   const GRUPOS = [
     { id: "acao", titulo: "Precisa da sua ação", cor: "var(--acao)", aberto: true },
