@@ -747,7 +747,7 @@
   window.temaLiberado = function(tema){
     const p = window.PERFIL;
     if(!p.logado || !Object.prototype.hasOwnProperty.call(window.TEMAS_PAINEL, tema)) return false;
-    return tema === 'geral' || window.moduloPode(tema);
+    return tema === 'geral' ? (p.modulos || []).length > 0 : window.moduloPode(tema);
   };
   window.temasLiberados = function(){ return Object.keys(window.TEMAS_PAINEL).filter(window.temaLiberado); };
   window.temaDaAbaAtiva = function(){
@@ -1180,6 +1180,7 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
   </nav>
 
   <main class="tab-content">
+    <div id="avisoSemAcesso" class="no-print" role="status" hidden style="border:1px solid var(--line);border-left:3px solid var(--gold,var(--yellow));border-radius:8px;padding:12px 16px;font-size:13.5px;line-height:1.5;margin:0 0 16px;"><b>Sua conta ainda não foi liberada.</b> Peça ao administrador do Painel para liberar o seu acesso. Depois, atualize esta página.</div>
     <nav class="page-crumb no-print" id="pageCrumb" aria-label="Você está em"></nav>
   <!-- ===================== OVERVIEW ===================== -->
   <section class="tab-panel active" id="tab-overview">
@@ -3306,11 +3307,11 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
   </div>
 </div>
 
-<script src="painel/base.js?v=6971f30e"></script>
+<script src="painel/base.js?v=31ff912d"></script>
 <script src="painel/ranking-fornecedores.js?v=069e03bf"></script>
 <script src="painel/cotacoes-creditos.js?v=dc3eefb8"></script>
 
-<script src="painel/login.js?v=81b69658"></script>
+<script src="painel/login.js?v=696710f7"></script>
 
 <!-- Validador Email: o botão só aparece para quem tem linha em validador_email_acesso (RLS: cada um só vê a própria). -->
 <script>

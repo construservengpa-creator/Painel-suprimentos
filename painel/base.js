@@ -1651,8 +1651,9 @@ async function autoLoadBaseDados(jaBaixando){
     return;
   }
 
+  if(window.PERFIL.logado && !window.PERFIL.modulos.length){ statusText.textContent = 'Sua conta ainda não foi liberada pelo administrador.'; return; }
   statusDot.classList.remove('ok');
-  statusText.textContent = 'Nenhum relatório publicado no servidor ainda. Um administrador precisa importar um relatório.';
+  statusText.textContent = 'Nenhum relatório disponível: ele ainda não foi publicado ou sua conta ainda não foi liberada pelo administrador.';
 }
 
 document.getElementById('btnReloadBase').addEventListener('click', function(){ autoLoadBaseDados(); });

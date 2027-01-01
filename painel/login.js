@@ -224,6 +224,8 @@
     document.body.classList.toggle('is-convidado', P.isConvidado);
     document.body.classList.toggle('pode-jarvis', P.logado && P.jarvisLiberado);
     aplicarModulos();
+    // conta nova: sem nenhum módulo até o administrador liberar (supabase/contas_novas_sem_acesso.sql)
+    document.getElementById('avisoSemAcesso').hidden = !(P.logado && !P.modulos.length);
     // consulta de créditos restrita a obras: o banco já filtra; aqui só avisa
     const soVeCreditos = P.logado && window.moduloPode('creditos') && !window.moduloPode('creditos', true);
     const obrasCred = (soVeCreditos && Array.isArray(P.creditosObras)) ? P.creditosObras : null;
@@ -312,14 +314,15 @@
     }
     cadNome.value = ''; cadEmail.value = ''; cadSenha.value = ''; cadSenhaConfirma.value = '';
     if(data && data.session){
-      cadMsg.textContent = 'Conta criada! Você já está logado.';
+      cadMsg.textContent = 'Conta criada! Agora o administrador precisa liberar o seu acesso.';
       cadMsg.classList.add('ok');
       await refreshAuthUI();
       setTimeout(closeAuthDropdown, 1200);
     } else {
-      cadMsg.textContent = 'Conta criada! Verifique seu e-mail para confirmar antes de entrar.';
-      cadMsg.classList.add('ok');
-      setAuthSubpanel('login');
+      cadMsg.textContent = 'Conta criada! Confirme pelo link enviado ao seu e-mail. O administrador também precisa liberar o seu acesso.';
+      const aviso = cadMsg.textContent;
+      setAuthSubpanel('login');   // limpa as mensagens; o aviso vai para a aba Entrar
+      authMsg.textContent = aviso;
     }
   });
 
