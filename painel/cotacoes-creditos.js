@@ -3785,6 +3785,12 @@ async function init(){
   document.getElementById('cot-btnClearDb').addEventListener('click', clearAllData);
 }
 
+// recarrega o histórico de preços de quem entrou com a página já aberta
+window.recarregarCotacoesAposLogin = async function(){
+  await loadData();
+  renderAll();
+};
+
 init();
 
 })();

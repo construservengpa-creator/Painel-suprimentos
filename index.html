@@ -760,7 +760,7 @@
      painéis desta página — "Prazo de Insumos Críticos" e "Preço
      Insumos Críticos").
      Fica guardada na tabela "insumos_criticos" do Supabase, com
-     leitura aberta para qualquer visitante e escrita restrita a
+     leitura para quem está logado no Painel e escrita restrita a
      administradores (ver perfis.is_admin, igual às demais tabelas).
      Cada regra tem uma palavra-chave (casada como palavra inteira,
      ignorando acentos/maiúsculas na descrição + grupo do insumo) e um
@@ -1670,7 +1670,7 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
       </div>
     </div>
     <div class="form-card anon-only">
-      <p class="chart-sub">Faça login (canto superior direito) para lançar um preço. A leitura continua aberta para qualquer visitante.</p>
+      <p class="chart-sub">Faça login (canto superior direito) para lançar um preço. A consulta também exige login.</p>
     </div>
     <div class="form-card sem-mod-criticos-editar-only">
       <p class="chart-sub">Você está logado, mas seu perfil não tem permissão para lançar preços. Fale com um administrador se precisar dessa permissão.</p>
@@ -3306,11 +3306,11 @@ input[type=checkbox]:focus-visible{outline:2px solid #22A35A;outline-offset:2px}
   </div>
 </div>
 
-<script src="painel/base.js?v=94b35a89"></script>
+<script src="painel/base.js?v=6971f30e"></script>
 <script src="painel/ranking-fornecedores.js?v=069e03bf"></script>
-<script src="painel/cotacoes-creditos.js?v=915dcff2"></script>
+<script src="painel/cotacoes-creditos.js?v=dc3eefb8"></script>
 
-<script src="painel/login.js?v=f4f79cca"></script>
+<script src="painel/login.js?v=81b69658"></script>
 
 <!-- Validador Email: o botão só aparece para quem tem linha em validador_email_acesso (RLS: cada um só vê a própria). -->
 <script>

@@ -19,6 +19,7 @@
   const novaSenhaConfirma = document.getElementById('novaSenhaConfirma');
   const novaSenhaMsg = document.getElementById('novaSenhaMsg');
   let currentUserId = null;
+  let dadosDoUsuario;   // de quem são os dados na tela (undefined = página abrindo; null = sem login)
 
   // Quando o problema é o servidor e não a pessoa (projeto do Supabase suspenso
   // por cota, fora do ar ou sem internet), devolve uma frase que diz isso.
@@ -245,6 +246,13 @@
     if(typeof window.refreshCreditosAposLogin === 'function') window.refreshCreditosAposLogin();
     if(typeof window.refreshContratosAposLogin === 'function') window.refreshContratosAposLogin();
     document.dispatchEvent(new CustomEvent('perfil-atualizado'));
+    // O servidor só entrega os dados de compras a quem está logado: quem entra
+    // com a página aberta lê tudo de novo; quem sai não deixa os dados na tela.
+    const antes = dadosDoUsuario;
+    dadosDoUsuario = P.id;
+    if(antes === undefined){ if(!P.logado) authDropdown.classList.add('open'); }
+    else if(antes && antes !== P.id) window.location.reload();
+    else if(!antes && P.logado && window.recarregarDadosAposLogin) window.recarregarDadosAposLogin();
   }
 
   document.getElementById('btnLogin').addEventListener('click', async ()=>{

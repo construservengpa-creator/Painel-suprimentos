@@ -1644,6 +1644,13 @@ async function autoLoadBaseDados(jaBaixando){
     return;
   }
 
+  // sem login o servidor não entrega nada (supabase/fechar_leitura_sem_login.sql)
+  const { data: { session } } = await window.SB.auth.getSession();
+  if(!session){
+    statusText.textContent = 'Entre com seu usuário (botão Entrar, no canto superior direito) para ver os dados.';
+    return;
+  }
+
   statusDot.classList.remove('ok');
   statusText.textContent = 'Nenhum relatório publicado no servidor ainda. Um administrador precisa importar um relatório.';
 }
@@ -5248,10 +5255,19 @@ document.getElementById('footToday').textContent = 'Referência de datas: hoje =
 renderAll();
 // O relatório (a parte mais pesada) começa a baixar junto com as demais
 // tabelas; só é aplicado depois que elas chegam.
-window.criticosRulesPromise = window.loadCriticosRules();
-{
+function carregarDadosPainel(){
+  window.criticosRulesPromise = window.loadCriticosRules();
   const relatorioPromise = fetchLatestRelatorio();
   relatorioPromise.catch(()=>{});   // o erro é tratado em autoLoadBaseDados
-  Promise.all([window.criticosRulesPromise, loadEntregasOutroCentro(), loadAtendimentoEstoque()])
+  return Promise.all([window.criticosRulesPromise, loadEntregasOutroCentro(), loadAtendimentoEstoque()])
     .then(()=>autoLoadBaseDados(relatorioPromise));
 }
+carregarDadosPainel();
+// Quem entra com a página já aberta: a leitura feita antes do login voltou
+// vazia, então tudo é lido de novo (chamada por refreshAuthUI, em login.js).
+window.recarregarDadosAposLogin = async function(){
+  await Promise.all([
+    carregarDadosPainel(),
+    window.criticosRulesPromise.then(()=>window.recarregarCotacoesAposLogin && window.recarregarCotacoesAposLogin()),
+  ]);
+};
